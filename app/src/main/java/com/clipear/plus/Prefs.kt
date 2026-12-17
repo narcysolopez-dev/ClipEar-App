@@ -20,7 +20,7 @@ object Prefs {
     fun isEnabled(c: Context) = sp(c).getBoolean(K_ENABLED, true)
     fun setEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_ENABLED, v).apply()
 
-    fun apps(c: Context): Set<String> =
+    fun apps(c: Context): MutableSet<String> =
         HashSet(sp(c).getStringSet(K_APPS, DEFAULT_APPS) ?: DEFAULT_APPS)
 
     fun isAppEnabled(c: Context, pkg: String) = apps(c).contains(pkg)
