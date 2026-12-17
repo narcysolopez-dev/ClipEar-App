@@ -1,0 +1,152 @@
+package com.clipear.plus
+
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.view.*
+import android.view.WindowManager.LayoutParams
+import android.widget.*
+
+/** Solo estado de reproducción, en el hilo principal. No conserva texto. */
+internal object Playback {
+    var listener: ((Int) -> Unit)? = null
+    var state = 0
+        private set
+    fun update(value: Int) {
+        if (state == value) return
+        state = value
+        listener?.invoke(value)
+    }
+}
+
+internal class Bubble(
+    private val service: ClipAccessibilityService,
+    private val read: (String, Boolean) -> Unit
+) {
+    private val wm = service.getSystemService(WindowManager::class.java)
+    private fun dp(n: Int) = (n * service.resources.displayMetrics.density).toInt()
+    private val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+        LayoutParams.TYPE_APPLICATION_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        x = dp(8)
+        y = dp(180)
+    }
+    private val panel = LinearLayout(service).apply {
+        background = GradientDrawable().apply {
+            setColor(0xFF20232B.toInt())
+            cornerRadius = dp(28).toFloat()
+            setStroke(dp(1), 0xFF535866.toInt())
+        }
+        elevation = dp(5).toFloat()
+        setPadding(dp(4), dp(3), dp(4), dp(3))
+    }
+    private var source: String? = null
+    private var pinned = false
+    private var shown = false
+    private val timeout = Runnable { hide() }
+    private fun button(icon: Int, label: String, action: () -> Unit) = ImageButton(service).apply {
+        setImageResource(icon)
+        setColorFilter(-1)
+        contentDescription = label
+        setBackgroundColor(0)
+        setOnClickListener { action() }
+        panel.addView(this, dp(48), dp(48))
+    }
+    private val play = button(android.R.drawable.ic_media_play, "Escuchar") {
+        if (Playback.state == 0) source?.let { read(it, true) }
+        else command(ReaderService.ACTION_TOGGLE)
+    }
+    private val stop = button(android.R.drawable.ic_delete, "Detener") {
+        command(ReaderService.ACTION_STOP)
+    }
+    private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar") { hide() }
+
+    init {
+        stop.setImageDrawable(GradientDrawable().apply {
+            setSize(dp(17), dp(17))
+            cornerRadius = dp(3).toFloat()
+            setColor(-1)
+        })
+        stop.scaleType = ImageView.ScaleType.CENTER
+        var x = 0f
+        var y = 0f
+        var left = 0
+        var top = 0
+        var moved = false
+        val slop = ViewConfiguration.get(service).scaledTouchSlop
+        val drag = View.OnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    panel.removeCallbacks(timeout)
+                    x = event.rawX
+                    y = event.rawY
+                    left = params.x
+                    top = params.y
+                    moved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - x).toInt()
+                    val dy = (event.rawY - y).toInt()
+                    if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) moved = true
+                    if (moved && shown) {
+                        val screen = service.resources.displayMetrics
+                        params.x = (left - dx).coerceIn(0, maxOf(0, screen.widthPixels - panel.width))
+                        params.y = (top + dy).coerceIn(0, maxOf(0, screen.heightPixels - panel.height))
+                        runCatching { wm.updateViewLayout(panel, params) }.onFailure { hide() }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) v.performClick()
+                    schedule()
+                }
+                MotionEvent.ACTION_CANCEL -> schedule()
+            }
+            true
+        }
+        for (v in listOf(play, stop, close, panel)) v.setOnTouchListener(drag)
+    }
+
+    private fun command(action: String) {
+        runCatching { service.startService(Intent(service, ReaderService::class.java).setAction(action)) }
+            .onFailure { hide() }
+    }
+
+    fun show(pkg: String, keep: Boolean) {
+        if (!Settings.canDrawOverlays(service)) { hide(); return }
+        source = pkg
+        pinned = keep
+        render(Playback.state)
+        if (!shown) {
+            shown = runCatching { wm.addView(panel, params) }.isSuccess
+            if (!shown) Toast.makeText(service, "Revisa el permiso de ventanas flotantes.", Toast.LENGTH_SHORT).show()
+        }
+        schedule()
+    }
+
+    private fun schedule() {
+        panel.removeCallbacks(timeout)
+        if (shown && !pinned && Playback.state == 0) panel.postDelayed(timeout, 10000)
+    }
+
+    fun playback(state: Int) {
+        if (!shown) return
+        if (state == 0 && !pinned) { hide(); return }
+        render(state)
+        schedule()
+    }
+
+    private fun render(state: Int) {
+        play.setImageResource(if (state == 1) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        play.contentDescription = when (state) { 1 -> "Pausar"; 2 -> "Reanudar"; else -> "Escuchar" }
+        stop.visibility = if (state == 0) View.GONE else View.VISIBLE
+    }
+
+    fun hide() {
+        panel.removeCallbacks(timeout)
+        source = null
+        if (shown) runCatching { wm.removeViewImmediate(panel) }
+        shown = false
+    }
+}

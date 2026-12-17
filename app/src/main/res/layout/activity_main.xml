@@ -50,6 +50,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <Button android:id="@+id/btn_overlay"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <Switch android:id="@+id/auto_read"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="Leer automáticamente al detectar una copia" />
+
+        <Switch android:id="@+id/pinned"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="Mantener la burbuja en apps permitidas" />
+
         <TextView
             style="@android:style/TextAppearance.DeviceDefault.Medium"
             android:layout_width="match_parent"

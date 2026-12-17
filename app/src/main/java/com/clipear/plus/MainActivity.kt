@@ -57,6 +57,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
 
+        findViewById<Button>(R.id.btn_overlay).setOnClickListener {
+            val action = Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+            try {
+                startActivity(Intent(action, android.net.Uri.parse("package:$packageName")))
+            } catch (_: android.content.ActivityNotFoundException) {
+                runCatching { startActivity(Intent(action)) }.onFailure {
+                    Toast.makeText(this, "Activa Mostrar sobre otras apps en Ajustes.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        findViewById<Switch>(R.id.auto_read).apply {
+            isChecked = Prefs.auto(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "auto", on) }
+        }
+        findViewById<Switch>(R.id.pinned).apply {
+            isChecked = Prefs.pinned(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "pinned", on) }
+        }
         spinner = findViewById(R.id.spinner_voice)
         seekSpeed = findViewById(R.id.seek_speed)
         seekPitch = findViewById(R.id.seek_pitch)
@@ -117,6 +135,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // ---- Permisos ----
 
     private fun refreshStatus() {
+        findViewById<Button>(R.id.btn_overlay).text = if (Settings.canDrawOverlays(this))
+            "BURBUJA FLOTANTE: ACTIVADA ✓" else "BURBUJA FLOTANTE: ACTIVAR"
         val a11y = isAccessibilityOn()
         btnA11y.setText(if (a11y) R.string.a11y_on else R.string.a11y_off)
         val notif = Build.VERSION.SDK_INT < 33 ||
@@ -191,7 +211,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val list = t.voices.orEmpty().sortedWith(compareBy<Voice>(
             { it.locale.language != "es" }, { it.pending() }, { it.isNetworkConnectionRequired },
             { it.locale.displayName }, { it.name }))
-        val options = arrayListOf("" to getString(R.string.voice_default))
+        val options = arrayListOf<Pair<String, String>>()
+        val spanish = mutableSetOf<String>()
+        for (v in list) if (v.locale.language == "es") spanish.add(v.name)
         for (v in list) {
             val extra = when {
                 v.pending() -> " (requiere descarga)"
@@ -200,21 +222,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             options.add(v.name to "${v.locale.displayName} — ${v.name}$extra")
         }
-        if (list.none { !it.pending() }) {
+        if (list.none { it.locale.language == "es" && !it.pending() }) {
             val langs = t.availableLanguages.orEmpty().ifEmpty {
                 listOf(Locale("es"), Locale.getDefault()).filter { t.isLanguageAvailable(it) >= 0 }.toSet()
             }
             for (lang in langs.sortedBy { it.displayName }) {
+                if (lang.language == "es") spanish.add("lang:" + lang.toLanguageTag())
+                if (list.isNotEmpty() && lang.language != "es") continue
                 options.add("lang:" + lang.toLanguageTag() to lang.displayName)
             }
-            if (options.size == 1) Toast.makeText(this, "Instala datos de voz en los ajustes de síntesis de Android.", Toast.LENGTH_LONG).show()
+            if (options.isEmpty()) Toast.makeText(this, "Instala datos de voz en los ajustes de síntesis de Android.", Toast.LENGTH_LONG).show()
+        }
+        options.sortBy { it.first !in spanish }
+        options.add(spanish.size.coerceAtMost(options.size), "" to getString(R.string.voice_default))
+        if (!Prefs.hasVoice(this)) {
+            val first = list.firstOrNull { it.locale.language == "es" && !it.pending() }?.name
+                ?: spanish.firstOrNull { it.startsWith("lang:") } ?: spanish.firstOrNull()
+            if (first != null) Prefs.setVoice(this, first)
         }
         populating = true
         keys = options.map { it.first }
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, options.map { it.second }).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        spinner.setSelection(keys.indexOf(Prefs.voice(this)).coerceAtLeast(0), false)
+        spinner.setSelection(keys.indexOf(Prefs.voice(this)).let { if (it < 0) keys.indexOf("") else it }, false)
         spinner.post { populating = false }
     }
 

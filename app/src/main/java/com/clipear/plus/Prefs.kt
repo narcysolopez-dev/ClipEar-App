@@ -31,6 +31,10 @@ object Prefs {
         sp(c).edit().putStringSet(K_APPS, s).apply()
     }
 
+    fun auto(c: Context) = sp(c).getBoolean("auto", false)
+    fun pinned(c: Context) = sp(c).getBoolean("pinned", false)
+    fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
+    fun hasVoice(c: Context) = sp(c).contains(K_VOICE)
     fun voice(c: Context): String = sp(c).getString(K_VOICE, "") ?: ""
     fun setVoice(c: Context, name: String) = sp(c).edit().putString(K_VOICE, name).apply()
 

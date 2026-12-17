@@ -154,6 +154,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        Playback.update(0)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -164,6 +165,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             it.shutdown()
         }
         tts = null
+        Playback.update(0)
         super.onDestroy()
     }
 
@@ -208,6 +210,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification() {
+        Playback.update(if (paused) 2 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
     }
@@ -257,6 +260,7 @@ internal fun TextToSpeech.configureVoice(context: Context) {
         val selected = voices?.firstOrNull { it.name == key }
         if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS && !selected.pending()) return
     }
+    if (!Prefs.hasVoice(context) && setLanguage(Locale("es")) >= 0) return
     if (setLanguage(Locale.getDefault()) < 0 && setLanguage(Locale("es")) < 0)
         defaultVoice?.let { setVoice(it) }
 }

@@ -41,18 +41,23 @@ class ClipReaderActivity : Activity() {
         }
         val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
         val stamp = clip?.description?.timestamp ?: 0L
+        val tapped = intent.getBooleanExtra("tapped", false)
         val sensitive = clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
-        if (sensitive && !manual) { finishQuiet(); return }
-        if (text.isNullOrEmpty() || (!manual && System.currentTimeMillis() - stamp !in 0L..3500L)) {
+        if (sensitive && !manual) {
+            if (tapped) android.widget.Toast.makeText(this, "Contenido protegido.", android.widget.Toast.LENGTH_SHORT).show()
+            finishQuiet()
+            return
+        }
+        if (text.isNullOrEmpty() || (!manual && !tapped && System.currentTimeMillis() - stamp !in 0L..3500L)) {
             if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 130)
             else {
-                if (manual) android.widget.Toast.makeText(this, "No hay texto en el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
+                if (manual || tapped) android.widget.Toast.makeText(this, "No hay texto en el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
                 finishQuiet()
             }
             return
         }
-        if (!manual && stamp == lastStamp) { finishQuiet(); return }
+        if (!manual && !tapped && stamp == lastStamp) { finishQuiet(); return }
         val i = Intent(this, ReaderService::class.java)
             .setAction(ReaderService.ACTION_READ)
             .putExtra(ReaderService.EXTRA_TEXT, text)
