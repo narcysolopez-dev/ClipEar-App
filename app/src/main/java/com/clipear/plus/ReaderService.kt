@@ -61,7 +61,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
+        main.post { if (tts != null) initialized(status) }
+    }
+
+    private fun initialized(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
+            showError()
             finishNow()
             return
         }
@@ -76,7 +81,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             override fun onDone(utteranceId: String?) = ended(utteranceId)
 
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = ended(utteranceId)
+            override fun onError(utteranceId: String?) {
+                val generation = parse(utteranceId)?.first ?: return
+                main.post { if (gen == generation) { showError(); finishNow() } }
+            }
         })
         applySettings()
         if (!paused) speakFrom(0)
@@ -95,18 +103,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         return g to i
     }
 
-    private fun applySettings() {
-        val t = tts ?: return
-        t.setSpeechRate(Prefs.rate(this))
-        t.setPitch(Prefs.pitch(this))
-        val name = Prefs.voice(this)
-        val v = if (name.isNotEmpty()) t.voices?.firstOrNull { it.name == name } else null
-        if (v != null) {
-            t.voice = v
-        } else if (t.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) {
-            t.setLanguage(Locale("es"))
-        }
-    }
+    private fun applySettings() { tts?.configureVoice(this) }
 
     private fun speakFrom(start: Int) {
         val t = tts ?: return
@@ -117,12 +114,16 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         index = start
         paused = false
         for (i in start until chunks.size) {
-            t.speak(
+            if (t.speak(
                 chunks[i],
                 if (i == start) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
                 null,
                 "$gen:$i"
-            )
+            ) == TextToSpeech.ERROR) {
+                showError()
+                finishNow()
+                return
+            }
         }
         updateNotification()
     }
@@ -139,6 +140,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             t.stop()
             updateNotification()
         }
+    }
+
+    private fun showError() {
+        android.widget.Toast.makeText(this, "No se pudo leer. Revisa el motor y los datos de voz.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun finishNow() {
@@ -237,4 +242,21 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         private const val CHANNEL = "reading"
         private const val NOTIF_ID = 1
     }
+}
+
+internal fun android.speech.tts.Voice.pending() =
+    features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+
+internal fun TextToSpeech.configureVoice(context: Context) {
+    setSpeechRate(Prefs.rate(context))
+    setPitch(Prefs.pitch(context))
+    val key = Prefs.voice(context)
+    if (key.startsWith("lang:")) {
+        if (setLanguage(Locale.forLanguageTag(key.substring(5))) >= 0) return
+    } else if (key.isNotEmpty()) {
+        val selected = voices?.firstOrNull { it.name == key }
+        if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS && !selected.pending()) return
+    }
+    if (setLanguage(Locale.getDefault()) < 0 && setLanguage(Locale("es")) < 0)
+        defaultVoice?.let { setVoice(it) }
 }

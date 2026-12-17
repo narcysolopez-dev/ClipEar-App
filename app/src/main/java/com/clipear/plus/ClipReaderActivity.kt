@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 
 /**
  * Activity transparente: toma foco un instante para poder leer el portapapeles
@@ -16,6 +15,8 @@ import android.os.SystemClock
 class ClipReaderActivity : Activity() {
 
     private var done = false
+    private val manual get() = intent.getBooleanExtra("manual", false)
+    private var attempts = 0
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,32 +29,39 @@ class ClipReaderActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || done) return
         done = true
-        readAndSpeak()
-        finishQuiet()
+        handler.postDelayed({ readAndSpeak() }, if (manual) 0L else 120L)
     }
 
     private fun readAndSpeak() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = try {
-            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
-        } catch (_: Exception) {
-            null
-        }?.trim()
-        if (text.isNullOrEmpty()) return
-
-        // Debounce: no leer dos veces seguidas el mismo texto.
-        val now = SystemClock.elapsedRealtime()
-        if (text == lastText && now - lastTime < DEBOUNCE_MS) return
-        lastText = text
-        lastTime = now
-
+        val source = intent.getStringExtra("source")
+        if (!manual && (source == null || !Prefs.isEnabled(this) || !Prefs.isAppEnabled(this, source))) {
+            finishQuiet()
+            return
+        }
+        val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
+        val stamp = clip?.description?.timestamp ?: 0L
+        val sensitive = clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
+        if (sensitive && !manual) { finishQuiet(); return }
+        if (text.isNullOrEmpty() || (!manual && System.currentTimeMillis() - stamp !in 0L..3500L)) {
+            if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 130)
+            else {
+                if (manual) android.widget.Toast.makeText(this, "No hay texto en el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
+                finishQuiet()
+            }
+            return
+        }
+        if (!manual && stamp == lastStamp) { finishQuiet(); return }
         val i = Intent(this, ReaderService::class.java)
             .setAction(ReaderService.ACTION_READ)
             .putExtra(ReaderService.EXTRA_TEXT, text)
         try {
-            startForegroundService(i)
+            if (startForegroundService(i) != null) lastStamp = stamp
         } catch (_: Exception) {
+            android.widget.Toast.makeText(this, "No se pudo iniciar la lectura.", android.widget.Toast.LENGTH_SHORT).show()
         }
+        finishQuiet()
     }
 
     private fun finishQuiet() {
@@ -70,8 +78,6 @@ class ClipReaderActivity : Activity() {
     }
 
     private companion object {
-        const val DEBOUNCE_MS = 15_000L
-        var lastText: String? = null
-        var lastTime = 0L
+        var lastStamp = 0L
     }
 }

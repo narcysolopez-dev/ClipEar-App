@@ -122,6 +122,12 @@
             android:layout_marginTop="8dp"
             android:text="@string/test_voice" />
 
+        <Button
+            android:id="@+id/btn_read_clip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Leer portapapeles" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

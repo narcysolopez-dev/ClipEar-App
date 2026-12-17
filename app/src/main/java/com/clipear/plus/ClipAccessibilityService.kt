@@ -21,10 +21,21 @@ class ClipAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
         val pkg = e.packageName?.toString() ?: return
-        when (e.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> trackForeground(pkg, e)
-            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> onNotification(e)
+        val system = pkg == SYSTEM_UI || pkg == "android"
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !system)
+            trackForeground(pkg, e)
+        if (pkg == packageName || (!system && isIme(pkg))) return
+        if (e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && e.parcelableData is android.app.Notification) return
+        val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        fun matches(s: CharSequence?): Boolean {
+            if (s == null || s.length !in 4..100) return false
+            val label = s.toString().trim().lowercase(Locale.ROOT).trimEnd('.', '!')
+            return if (click) label in COPY_ACTIONS else COPY_NOTICE.matches(label)
         }
+        if (!matches(e.contentDescription) && e.text.none { matches(it) }) return
+        val fg = if (system) foregroundPkg ?: return else pkg
+        if (click && !system) foregroundPkg = pkg
+        trigger(fg)
     }
 
     private fun trackForeground(pkg: String, e: AccessibilityEvent) {
@@ -38,15 +49,10 @@ class ClipAccessibilityService : AccessibilityService() {
         foregroundPkg = pkg
     }
 
-    private fun onNotification(e: AccessibilityEvent) {
-        val fg = foregroundPkg ?: return
+    private fun trigger(fg: String) {
         if (!Prefs.isEnabled(this) || !Prefs.isAppEnabled(this, fg)) return
-        val sb = StringBuilder()
-        e.text?.forEach { sb.append(it).append(' ') }
-        if (!looksLikeCopy(sb.toString())) return
-
         val now = SystemClock.elapsedRealtime()
-        if (now - lastTrigger < 1500) return
+        if (lastTrigger != 0L && now - lastTrigger < 650) return
         lastTrigger = now
 
         val i = Intent(this, ClipReaderActivity::class.java).addFlags(
@@ -55,23 +61,11 @@ class ClipAccessibilityService : AccessibilityService() {
                 Intent.FLAG_ACTIVITY_NO_HISTORY or
                 Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
         )
+        i.putExtra("source", fg)
         try {
             startActivity(i)
         } catch (_: Exception) {
         }
-    }
-
-    private fun looksLikeCopy(raw: String): Boolean {
-        val t = raw.lowercase(Locale.ROOT)
-        if (t.isBlank()) return false
-        return t.contains("portapapeles") ||
-            t.contains("clipboard") ||
-            t.contains("área de transferencia") ||
-            t.contains("area de transferencia") ||
-            t.contains("texto copiado") ||
-            t.contains("copiado") ||
-            t.contains("copied") ||
-            t.contains("copiada")
     }
 
     private fun isIme(pkg: String): Boolean {
@@ -87,6 +81,8 @@ class ClipAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private companion object {
+        val COPY_ACTIONS = setOf("copiar", "copiar texto", "copy", "copy text")
+        val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
         const val SYSTEM_UI = "com.android.systemui"
     }
 }

@@ -25,8 +25,10 @@ import java.util.Locale
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
-    private var voices: List<Voice> = emptyList()
-    private var populating = false
+    private var keys = listOf("")
+    private var ready = false
+    private var starting = false
+    private var populating = true
 
     private lateinit var btnA11y: Button
     private lateinit var btnNotif: Button
@@ -75,8 +77,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                if (populating) return
-                Prefs.setVoice(this@MainActivity, if (pos == 0) "" else voices[pos - 1].name)
+                if (populating || pos !in keys.indices) return
+                Prefs.setVoice(this@MainActivity, keys[pos])
             }
 
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -86,12 +88,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             this, android.R.layout.simple_spinner_item, listOf(getString(R.string.voice_default))
         )
 
-        tts = TextToSpeech(this, this)
+        findViewById<Button>(R.id.btn_read_clip).setOnClickListener {
+            startActivity(Intent(this, ClipReaderActivity::class.java).putExtra("manual", true))
+        }
         loadApps()
     }
 
     override fun onResume() {
         super.onResume()
+        if (!starting) {
+            if (ready && tts?.defaultEngine == engine) populate()
+            else connect()
+        }
         refreshStatus()
     }
 
@@ -154,43 +162,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     // ---- Voz ----
 
-    override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) {
-            Toast.makeText(this, R.string.tts_error, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val list = (tts?.voices ?: emptySet())
-            .filter { !it.features.contains("notInstalled") }
-            .sortedWith(
-                compareBy<Voice>({ it.locale.language != "es" }, { it.locale.displayName }, { it.name })
-            )
-        voices = list
-        val labels = ArrayList<String>()
-        labels.add(getString(R.string.voice_default))
-        list.forEach { labels.add("${it.locale.displayName} — ${it.name}") }
+    private var engine: String? = null
 
+    private fun connect() {
+        starting = true
+        ready = false
         populating = true
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+        tts?.shutdown()
+        tts = TextToSpeech(applicationContext, this)
+    }
+
+    override fun onInit(status: Int) {
+        android.os.Handler(mainLooper).post {
+            if (isDestroyed || isFinishing) return@post
+            starting = false
+            ready = status == TextToSpeech.SUCCESS
+            if (ready) {
+                engine = tts?.defaultEngine
+                populate()
+            } else {
+                Toast.makeText(this, "Revisa el motor de síntesis de voz en Ajustes y pulsa Probar voz.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun populate() {
+        val t = tts ?: return
+        val list = t.voices.orEmpty().sortedWith(compareBy<Voice>(
+            { it.locale.language != "es" }, { it.pending() }, { it.isNetworkConnectionRequired },
+            { it.locale.displayName }, { it.name }))
+        val options = arrayListOf("" to getString(R.string.voice_default))
+        for (v in list) {
+            val extra = when {
+                v.pending() -> " (requiere descarga)"
+                v.isNetworkConnectionRequired -> " (Internet)"
+                else -> ""
+            }
+            options.add(v.name to "${v.locale.displayName} — ${v.name}$extra")
+        }
+        if (list.none { !it.pending() }) {
+            val langs = t.availableLanguages.orEmpty().ifEmpty {
+                listOf(Locale("es"), Locale.getDefault()).filter { t.isLanguageAvailable(it) >= 0 }.toSet()
+            }
+            for (lang in langs.sortedBy { it.displayName }) {
+                options.add("lang:" + lang.toLanguageTag() to lang.displayName)
+            }
+            if (options.size == 1) Toast.makeText(this, "Instala datos de voz en los ajustes de síntesis de Android.", Toast.LENGTH_LONG).show()
+        }
+        populating = true
+        keys = options.map { it.first }
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, options.map { it.second }).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        val saved = Prefs.voice(this)
-        val pos = list.indexOfFirst { it.name == saved } + 1 // 0 = predeterminada
-        spinner.setSelection(pos, false)
+        spinner.setSelection(keys.indexOf(Prefs.voice(this)).coerceAtLeast(0), false)
         spinner.post { populating = false }
     }
 
     private fun testVoice() {
-        val t = tts ?: return
-        t.setSpeechRate(Prefs.rate(this))
-        t.setPitch(Prefs.pitch(this))
-        val name = Prefs.voice(this)
-        val v = voices.firstOrNull { it.name == name }
-        if (v != null) {
-            t.voice = v
-        } else if (t.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) {
-            t.setLanguage(Locale("es"))
+        if (!ready) {
+            if (!starting) connect()
+            Toast.makeText(this, "Iniciando el motor de voz…", Toast.LENGTH_SHORT).show()
+            return
         }
-        t.speak(getString(R.string.test_text), TextToSpeech.QUEUE_FLUSH, null, "test")
+        val t = tts ?: return
+        t.configureVoice(this)
+        if (t.speak(getString(R.string.test_text), TextToSpeech.QUEUE_FLUSH, null, "test") == TextToSpeech.ERROR)
+            Toast.makeText(this, R.string.tts_error, Toast.LENGTH_LONG).show()
     }
 
     private fun updateLabels() {
