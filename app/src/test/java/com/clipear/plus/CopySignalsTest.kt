@@ -16,6 +16,6 @@ class CopySignalsTest {
         for (label in listOf("Copiado", "Se copió al portapapeles", "Copied!", "Clipboard"))
             assertTrue(CopySignals.notice(label))
         assertFalse(CopySignals.notice("Notificaciones"))
-        assertTrue(CopySignals.SETTLE_MS in 150L..250L)
+        assertEquals(300L, CopySignals.SETTLE_MS)
     }
 }
