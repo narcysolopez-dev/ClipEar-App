@@ -19,6 +19,7 @@ import com.google.android.material.materialswitch.MaterialSwitch as Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
+import kotlinx.coroutines.*
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
@@ -120,6 +121,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        cloudScope.cancel()
         tts?.shutdown()
         tts = null
         super.onDestroy()
@@ -204,17 +206,110 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             EdgeProtocol.voices.indexOf(Prefs.edgeVoice(this)).coerceAtLeast(0)) {
             Prefs.setEdgeVoice(this, EdgeProtocol.voices[it])
         }
-        fun display(online: Boolean) {
-            findViewById<View>(R.id.cloud).visibility = if (online) View.VISIBLE else View.GONE
-            spinner.visibility = if (online) View.GONE else View.VISIBLE
+        setupGoogle()
+        fun display(id: Int) {
+            findViewById<View>(R.id.cloud).visibility = if (id == Prefs.EDGE) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.google_panel).visibility = if (id == Prefs.GOOGLE) View.VISIBLE else View.GONE
+            spinner.visibility = if (id == Prefs.LOCAL) View.VISIBLE else View.GONE
             findViewById<View>(R.id.local_label).visibility = spinner.visibility
+            refreshControls(id)
         }
-        display(Prefs.online(this))
-        choices(findViewById(R.id.motor), listOf("Voces Neuronales (Online)", "Voz del sistema (Offline)"),
-            if (Prefs.online(this)) 0 else 1) {
-            Prefs.option(this, "edge_online", it == 0)
-            display(it == 0)
+        display(Prefs.engine(this))
+        choices(findViewById(R.id.motor), listOf("Microsoft Edge TTS (Online — sin API Key)",
+            "Google Cloud TTS (Online — requiere API Key)", "Voz del sistema (Offline — Español EE. UU.)"),
+            Prefs.engine(this)) {
+            Prefs.setEngine(this, it)
+            display(it)
         }
+    }
+
+    private val cloudScope = MainScope()
+    private var catalogJob: Job? = null
+    private var googleOptions = emptyList<CloudVoice>()
+
+    private fun refreshControls(id: Int) {
+        val adjustable = id != Prefs.GOOGLE || Prefs.googleVoice(this).adjustable
+        findViewById<SeekBar>(R.id.seek_speed).isEnabled = adjustable
+        findViewById<SeekBar>(R.id.seek_pitch).isEnabled = adjustable
+        findViewById<View>(R.id.google_hint).visibility = if (adjustable) View.GONE else View.VISIBLE
+    }
+
+    private fun setupGoogle() {
+        val key = findViewById<android.widget.EditText>(R.id.google_key)
+        val action = findViewById<Button>(R.id.key_action)
+        val update = findViewById<Button>(R.id.google_update)
+        val message = findViewById<TextView>(R.id.google_status)
+        val selector = findViewById<Spinner>(R.id.google_voice)
+        fun keyState() {
+            val saved = Prefs.cipher(this) != null
+            key.hint = if (saved) "Clave guardada ••••" else "API Key de Google"
+            action.text = if (saved && key.text.isBlank()) "Borrar" else "Guardar"
+        }
+        fun showList() {
+            googleOptions = Prefs.googleList(this)
+            selector.onItemSelectedListener = null
+            choices(selector, googleOptions.map { it.name }, googleOptions.indexOf(Prefs.googleVoice(this))) {
+                Prefs.setGoogleVoice(this, googleOptions[it])
+                refreshControls(Prefs.engine(this))
+            }
+            refreshControls(Prefs.engine(this))
+            message.text = if (Prefs.cipher(this) == null)
+                "Voces de referencia. Guarda una API Key para cargar el catálogo y reproducir con Google."
+                else "Voces disponibles en la lista: ${googleOptions.size}"
+            keyState()
+        }
+        fun save(): Boolean {
+            val input = key.text.toString().trim()
+            if (input.isEmpty()) return Prefs.cipher(this) != null
+            return try {
+                Prefs.saveCipher(this, CloudKey.encrypt(input))
+                key.text.clear()
+                keyState()
+                message.text = "Clave guardada. Actualiza el catálogo para comprobarla."
+                true
+            } catch (_: Exception) {
+                message.text = "No se pudo cifrar la clave en este dispositivo."
+                false
+            }
+        }
+        key.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = keyState()
+        })
+        action.setOnClickListener {
+            catalogJob?.cancel()
+            update.isEnabled = true
+            if (key.text.isBlank()) {
+                Prefs.saveCipher(this, null)
+                showList()
+            } else save()
+        }
+        update.setOnClickListener {
+            if (!save()) {
+                message.text = "Guarda una API Key válida para consultar las voces."
+                return@setOnClickListener
+            }
+            update.isEnabled = false
+            message.text = "Consultando voces masculinas…"
+            catalogJob = cloudScope.launch {
+                try {
+                    val list = CloudApi.voices(applicationContext)
+                    if (list.isEmpty()) message.text = "Google no devolvió voces compatibles."
+                    else {
+                        Prefs.setGoogleList(applicationContext, list)
+                        showList()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    message.text = CloudApi.reason(e)
+                } finally {
+                    update.isEnabled = true
+                }
+            }
+        }
+        showList()
     }
 
     private fun populate() {
@@ -231,6 +326,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun syncVoice() {
+        googleOptions.getOrNull(findViewById<Spinner>(R.id.google_voice).selectedItemPosition)?.let {
+            Prefs.setGoogleVoice(this, it)
+        }
         val selected = findViewById<Spinner>(R.id.edge_voice).selectedItemPosition
         EdgeProtocol.voices.getOrNull(selected)?.let { Prefs.setEdgeVoice(this, it) }
     }

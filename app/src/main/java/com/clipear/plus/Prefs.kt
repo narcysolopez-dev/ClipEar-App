@@ -85,13 +85,40 @@ object Prefs {
         else sp(c).unregisterOnSharedPreferenceChangeListener(listener)
     }
     fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
-    fun online(c: Context): Boolean {
+    const val EDGE = 0
+    const val GOOGLE = 1
+    const val LOCAL = 2
+    fun online(c: Context) = engine(c) == EDGE
+    fun engine(c: Context): Int {
         val prefs = sp(c)
         if (prefs.contains("api_cipher") || prefs.contains("gemini_voice") || prefs.contains("online")) {
             prefs.edit().remove("api_cipher").remove("gemini_voice").remove("online").apply()
         }
-        return prefs.getBoolean("edge_online", true)
+        return prefs.getInt("engine", if (prefs.getBoolean("edge_online", true)) EDGE else LOCAL)
     }
+    fun setEngine(c: Context, id: Int) = sp(c).edit().putInt("engine", id).apply()
+    fun cipher(c: Context) = sp(c).getString("cloud_cipher", null)
+    fun saveCipher(c: Context, value: String?) {
+        val edit = sp(c).edit().putString("cloud_cipher", value)
+        if (value == null) edit.remove("cloud_list").remove("cloud_voice")
+        edit.apply()
+    }
+    fun googleList(c: Context): List<CloudVoice> {
+        val data = sp(c).getString("cloud_list", null)
+        return data?.lines()?.mapNotNull {
+            val pair = it.split('|', limit = 2)
+            if (pair.size == 2) CloudVoice(pair[0], pair[1]) else null
+        }?.takeIf { it.isNotEmpty() } ?: CloudVoice.base
+    }
+    fun setGoogleList(c: Context, voices: List<CloudVoice>) = sp(c).edit()
+        .putString("cloud_list", voices.joinToString("\n") { it.name + "|" + it.code }).apply()
+    fun googleVoice(c: Context): CloudVoice {
+        val name = sp(c).getString("cloud_voice", null)
+        val voices = googleList(c)
+        return voices.firstOrNull { it.name == name } ?: voices.first()
+    }
+    fun setGoogleVoice(c: Context, voice: CloudVoice) =
+        sp(c).edit().putString("cloud_voice", voice.name).apply()
     fun edgeVoice(c: Context): String {
         val saved = sp(c).getString("edge_voice", null)
         val voice = EdgeProtocol.validVoice(saved)

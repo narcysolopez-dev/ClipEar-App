@@ -19,6 +19,8 @@ import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import java.io.File
 import android.media.AudioAttributes
 import android.media.AudioFormat
 
@@ -57,12 +59,17 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
+    private var google: CloudVoice? = null
+    private var player: MediaPlayer? = null
     private var choice = ""
 
     private fun cancelAudio() {
         online = false
         preparing = false
         streamJob?.cancel()
+        player?.release()
+        player = null
+        google = null
         requests.toList().forEach { it.cancel() }
         requests.clear()
         streamJob = null
@@ -78,7 +85,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.replace = ::load
         Playback.stop = ::finishNow
         tts?.stop()
-        online = Prefs.online(this)
+        val engine = Prefs.engine(this)
+        google = if (engine == Prefs.GOOGLE) Prefs.googleVoice(this) else null
+        online = engine != Prefs.LOCAL
         preparing = online
         choice = Prefs.edgeVoice(this)
         chunks = if (online) speechChunks(text) else split(text, 3000)
@@ -87,8 +96,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         gen++
         updateNotification()
         if (chunks.isEmpty()) { finishNow(); return }
-        if (!online) local()
-        else playStream()
+        when (engine) {
+            Prefs.EDGE -> playStream()
+            Prefs.GOOGLE -> playGoogle(requireNotNull(google))
+            else -> local()
+        }
     }
 
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
@@ -111,6 +123,74 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             }
         }
         return pipe
+    }
+
+    // Solo se descarga un bloque adicional. El archivo se desvincula al abrir el descriptor.
+    private fun playGoogle(voice: CloudVoice) {
+        val parts = chunks
+        streamJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                supervisorScope {
+                    fun download(i: Int) = async(Dispatchers.IO) {
+                        CloudApi.audio(applicationContext, voice, parts[i])
+                    }
+                    var pending = download(0)
+                    for (i in parts.indices) {
+                        ensureActive()
+                        index = i
+                        preparing = !pending.isCompleted
+                        if (preparing) updateNotification()
+                        val bytes = pending.await()
+                        var owned: MediaPlayer? = null
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val tmp = File.createTempFile("clipear-", ".mp3", cacheDir)
+                                try {
+                                    tmp.writeBytes(bytes)
+                                    ensureActive()
+                                    val mp = MediaPlayer()
+                                    owned = mp
+                                    mp.setAudioAttributes(AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                                    tmp.inputStream().use { mp.setDataSource(it.fd) }
+                                    mp.prepare()
+                                } finally {
+                                    tmp.delete()
+                                }
+                            }
+                            val mp = checkNotNull(owned)
+                            val done = CompletableDeferred<Unit>()
+                            mp.setOnCompletionListener { done.complete(Unit) }
+                            mp.setOnErrorListener { _, _, _ ->
+                                done.completeExceptionally(java.io.IOException("MP3"))
+                                true
+                            }
+                            player = mp
+                            owned = null
+                            preparing = false
+                            if (!paused) mp.start()
+                            updateNotification()
+                            if (i < parts.lastIndex) pending = download(i + 1)
+                            done.await()
+                        } finally {
+                            owned?.release()
+                            if (isActive) {
+                                player?.release()
+                                player = null
+                            }
+                        }
+                    }
+                }
+                finishNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                fallback(CloudApi.reason(e))
+            }
+        }
+        streamJob?.start()
     }
 
     private fun playStream() {
@@ -280,7 +360,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (online) {
             if (!preparing) {
                 try {
-                    if (paused) track?.pause() else track?.play()
+                    if (google != null) {
+                        if (paused) player?.pause() else player?.start()
+                    } else if (paused) track?.pause() else track?.play()
                 } catch (_: Exception) {
                     fallback("Error de reproducción")
                 }
@@ -342,6 +424,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setContentText(when {
                 paused -> getString(R.string.notif_paused)
                 online && preparing -> "Preparando audio…"
+                google != null -> "Google Cloud · " + google?.name
                 online -> "Edge · " + EdgeProtocol.name(choice)
                 else -> "Voz offline · Español (EE. UU.)"
             })
