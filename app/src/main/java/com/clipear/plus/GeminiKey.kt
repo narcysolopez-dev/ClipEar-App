@@ -9,8 +9,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal object CloudKey {
-    private const val ALIAS = "clipear.google.tts"
+internal object GeminiKey {
+    private const val ALIAS = "clipear.ai.studio"
     @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }

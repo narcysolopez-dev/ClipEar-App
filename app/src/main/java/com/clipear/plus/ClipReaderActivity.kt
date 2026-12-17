@@ -57,7 +57,7 @@ class ClipReaderActivity : Activity() {
         }
         val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
         val tapped = intent.getBooleanExtra("tapped", false)
-        if (!manual && (intent.getLongExtra("request", -1L) != generation || (!tapped && !Prefs.auto(this)))) {
+        if (!manual && (intent.getLongExtra("request", -1L) != generation)) {
             finishQuiet()
             return
         }

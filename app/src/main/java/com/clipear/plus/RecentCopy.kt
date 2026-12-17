@@ -7,11 +7,12 @@ internal class RecentCopy {
     private var lastStamp = 0L
 
     fun accept(raw: String, stamp: Long, now: Long, explicit: Boolean, start: (String) -> Boolean): Boolean {
-        val text = cleanTextForSpeech(raw)
+        val lines = cleanSpeechLines(raw)
+        val text = lines.replace('\n', ' ')
         if (text.isBlank()) return true
         if (!explicit && text == lastReadText &&
             (now - lastTime < 2000L || (stamp > 0 && stamp == lastStamp))) return true
-        if (!start(text)) return false
+        if (!start(lines)) return false
         lastReadText = text
         lastTime = now
         lastStamp = stamp

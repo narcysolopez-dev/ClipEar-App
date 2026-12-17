@@ -4,7 +4,7 @@
     <string name="a11y_description">ClipEar detecta cuándo copias texto en las apps permitidas (por ejemplo Facebook) para leerlo en voz alta. No lee ni guarda el contenido de tu pantalla.</string>
 
     <string name="reader_enabled">Lector activado</string>
-    <string name="reader_enabled_hint">Lee en voz alta el texto que copias en las apps permitidas</string>
+    <string name="reader_enabled_hint">Lee automáticamente cada texto nuevo que copies en las apps permitidas.</string>
 
     <string name="section_permissions">Permisos</string>
     <string name="a11y_on">Accesibilidad · Activada ✓</string>
@@ -31,6 +31,6 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_stop">Detener</string>
 
-    <string name="about">ClipEar v2.0 — By. Narc Lopez</string>
+    <string name="about">ClipEar v2.1 — By. Narc Lopez</string>
     <string name="active_count">%1$d de %2$d activas</string>
 </resources>

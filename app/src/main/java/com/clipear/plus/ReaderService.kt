@@ -19,8 +19,6 @@ import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import android.media.AudioTrack
-import android.media.MediaPlayer
-import java.io.File
 import android.media.AudioAttributes
 import android.media.AudioFormat
 
@@ -46,7 +44,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             ACTION_TOGGLE -> toggle()
             else -> {
                 startFg()
-                val text = cleanTextForSpeech(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
+                val text = cleanSpeechLines(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
                 if (text.isBlank()) finishNow() else load(text)
             }
         }
@@ -59,17 +57,21 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
-    private var google: CloudVoice? = null
-    private var player: MediaPlayer? = null
+    private var gemini = false
+    private val aiRequests = mutableSetOf<GeminiStream>()
+    private var deadline: Job? = null
+    private fun voiceLabel() = if (gemini) "Gemini · $choice" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
     private fun cancelAudio() {
         online = false
         preparing = false
         streamJob?.cancel()
-        player?.release()
-        player = null
-        google = null
+        deadline?.cancel()
+        deadline = null
+        gemini = false
+        aiRequests.toList().forEach { it.cancel() }
+        aiRequests.clear()
         requests.toList().forEach { it.cancel() }
         requests.clear()
         streamJob = null
@@ -86,11 +88,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.stop = ::finishNow
         tts?.stop()
         val engine = Prefs.engine(this)
-        google = if (engine == Prefs.GOOGLE) Prefs.googleVoice(this) else null
+        gemini = engine == Prefs.GEMINI
         online = engine != Prefs.LOCAL
         preparing = online
-        choice = Prefs.edgeVoice(this)
-        chunks = if (online) speechChunks(text) else split(text, 3000)
+        choice = if (gemini) Prefs.geminiVoice(this) else Prefs.edgeVoice(this)
+        chunks = if (gemini) speechChunks(text, 76) else if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
         gen++
@@ -98,7 +100,18 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         when (engine) {
             Prefs.EDGE -> playStream()
-            Prefs.GOOGLE -> playGoogle(requireNotNull(google))
+            Prefs.GEMINI -> {
+                if (Prefs.cipher(this) == null) {
+                    fallback("Falta la clave de AI Studio")
+                    return
+                }
+                val wait = if (Prefs.fastBackup(this)) 800L else 10000L
+                deadline = scope.launch {
+                    delay(wait)
+                    if (gemini && preparing && !paused) fallback("Gemini tardó demasiado")
+                }
+                playStream()
+            }
             else -> local()
         }
     }
@@ -106,91 +119,25 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
     private fun CoroutineScope.requestPart(position: Int): Channel<ByteArray> {
         val pipe = Channel<ByteArray>(8)
-        val task = EdgeSpeech.Call()
-        requests.add(task)
+        val task = if (gemini) null else EdgeSpeech.Call().also { requests.add(it) }
+        val ai = if (gemini) GeminiStream().also { aiRequests.add(it) } else null
         val text = chunks[position]
         val voice = choice
         launch {
             try {
                 withContext(Dispatchers.IO) {
-                    task.stream(applicationContext, text, voice) { pipe.send(it) }
+                    if (ai != null) ai.stream(applicationContext, text, voice) { pipe.send(it) }
+                    else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(it) }
                 }
                 pipe.close()
             } catch (e: Exception) {
                 pipe.close(e)
             } finally {
-                requests.remove(task)
+                task?.let { requests.remove(it) }
+                ai?.let { aiRequests.remove(it) }
             }
         }
         return pipe
-    }
-
-    // Solo se descarga un bloque adicional. El archivo se desvincula al abrir el descriptor.
-    private fun playGoogle(voice: CloudVoice) {
-        val parts = chunks
-        streamJob = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                supervisorScope {
-                    fun download(i: Int) = async(Dispatchers.IO) {
-                        CloudApi.audio(applicationContext, voice, parts[i])
-                    }
-                    var pending = download(0)
-                    for (i in parts.indices) {
-                        ensureActive()
-                        index = i
-                        preparing = !pending.isCompleted
-                        if (preparing) updateNotification()
-                        val bytes = pending.await()
-                        var owned: MediaPlayer? = null
-                        try {
-                            withContext(Dispatchers.IO) {
-                                val tmp = File.createTempFile("clipear-", ".mp3", cacheDir)
-                                try {
-                                    tmp.writeBytes(bytes)
-                                    ensureActive()
-                                    val mp = MediaPlayer()
-                                    owned = mp
-                                    mp.setAudioAttributes(AudioAttributes.Builder()
-                                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                                    tmp.inputStream().use { mp.setDataSource(it.fd) }
-                                    mp.prepare()
-                                } finally {
-                                    tmp.delete()
-                                }
-                            }
-                            val mp = checkNotNull(owned)
-                            val done = CompletableDeferred<Unit>()
-                            mp.setOnCompletionListener { done.complete(Unit) }
-                            mp.setOnErrorListener { _, _, _ ->
-                                done.completeExceptionally(java.io.IOException("MP3"))
-                                true
-                            }
-                            player = mp
-                            owned = null
-                            preparing = false
-                            if (!paused) mp.start()
-                            updateNotification()
-                            if (i < parts.lastIndex) pending = download(i + 1)
-                            done.await()
-                        } finally {
-                            owned?.release()
-                            if (isActive) {
-                                player?.release()
-                                player = null
-                            }
-                        }
-                    }
-                }
-                finishNow()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ensureActive()
-                fallback(CloudApi.reason(e))
-            }
-        }
-        streamJob?.start()
     }
 
     private fun playStream() {
@@ -228,9 +175,14 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                                 first = false
                                 if (preparing) {
                                     audio.play()
+                                    deadline?.cancel()
                                     preparing = false
+                                    if (gemini) runCatching {
+                                        audio.playbackParams = android.media.PlaybackParams()
+                                            .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
+                                    }
                                     android.widget.Toast.makeText(this@ReaderService,
-                                        "Edge · " + EdgeProtocol.name(choice), android.widget.Toast.LENGTH_SHORT).show()
+                                        voiceLabel(), android.widget.Toast.LENGTH_SHORT).show()
                                     updateNotification()
                                 }
                                 if (position < chunks.lastIndex) next = requestPart(position + 1)
@@ -247,9 +199,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             } catch (e: Exception) {
                 ensureActive()
                 fallback(when (e) {
-                    is java.io.IOException -> e.message ?: "Error de conexión"
+                    is GeminiStream.Failure -> e.reason
+                    is java.io.IOException -> if (gemini) "Error de conexión con Gemini" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
-                    else -> "Audio de Edge no disponible"
+                    else -> if (gemini) "Audio de Gemini no disponible" else "Audio de Edge no disponible"
                 })
             }
         }
@@ -360,9 +313,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (online) {
             if (!preparing) {
                 try {
-                    if (google != null) {
-                        if (paused) player?.pause() else player?.start()
-                    } else if (paused) track?.pause() else track?.play()
+                    if (paused) track?.pause() else track?.play()
                 } catch (_: Exception) {
                     fallback("Error de reproducción")
                 }
@@ -424,8 +375,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setContentText(when {
                 paused -> getString(R.string.notif_paused)
                 online && preparing -> "Preparando audio…"
-                google != null -> "Google Cloud · " + google?.name
-                online -> "Edge · " + EdgeProtocol.name(choice)
+                online -> voiceLabel()
                 else -> "Voz offline · Español (EE. UU.)"
             })
             .setOngoing(true)

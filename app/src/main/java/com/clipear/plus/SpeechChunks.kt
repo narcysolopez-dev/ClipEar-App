@@ -1,13 +1,13 @@
 package com.clipear.plus
 
 /** Prefiere una frase completa, después un espacio y por último un corte Unicode seguro. */
-internal fun speechChunks(text: String): List<String> {
+internal fun speechChunks(text: String, firstLimit: Int = 84): List<String> {
     val result = ArrayList<String>()
     var start = 0
     while (start < text.length) {
         while (start < text.length && text[start].isWhitespace()) start++
         if (start == text.length) break
-        val limit = if (result.isEmpty()) 84 else 320
+        val limit = if (result.isEmpty()) firstLimit else 320
         val min = if (result.isEmpty()) 1 else 250
         var end = minOf(start + limit, text.length)
         if (end < text.length) {

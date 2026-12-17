@@ -106,7 +106,6 @@ class ClipAccessibilityService : AccessibilityService() {
     private fun copied(fg: String, click: Boolean) {
         if (dismissed || fg != foregroundPkg || !allowed(fg)) return
         bubble.show(fg)
-        if (!Prefs.auto(this)) return
         // Un clic puede preceder a la escritura. Esperar el foco evita leer la copia anterior.
         if (!click) {
             val clip = runCatching { clipboard.primaryClip }.getOrNull()

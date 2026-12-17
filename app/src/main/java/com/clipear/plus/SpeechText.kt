@@ -23,3 +23,6 @@ internal fun cleanTextForSpeech(raw: String): String {
     }
     return spaces.replace(out, " ").trim()
 }
+
+internal fun cleanSpeechLines(raw: String) =
+    raw.lineSequence().map { cleanTextForSpeech(it) }.filter { it.isNotBlank() }.joinToString("\n")
