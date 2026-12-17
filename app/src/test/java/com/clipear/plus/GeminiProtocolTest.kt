@@ -51,7 +51,12 @@ class GeminiProtocolTest {
         assertFalse(CopySignals.clipOverlay("NotificationShadeWindowView"))
         assertTrue(CopySignals.clipOverlay("com.android.systemui.clipboardoverlay.ClipboardOverlayView"))
         assertTrue(CopySignals.copyButton("copiar publicación"))
-        assertEquals(200L, CopySignals.SETTLE_MS)
+        assertEquals(250L, CopySignals.SETTLE_MS)
+        assertEquals(120L, CopySignals.FOCUS_MS)
+        assertTrue(CopySignals.copyButton("Botón, Copiar texto de Facebook"))
+        assertTrue(CopySignals.copyButton("Copy post"))
+        assertFalse(CopySignals.copyButton("Copyright"))
+        assertTrue(CopySignals.notice("Texto copiado al portapapeles"))
     }
 
     @Test fun shortStartAndCleanLines() {

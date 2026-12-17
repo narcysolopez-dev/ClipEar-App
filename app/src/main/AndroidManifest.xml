@@ -54,6 +54,15 @@
         </activity>
 
         <activity
+            android:name=".ClipboardTrampolineActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:launchMode="singleInstance" />
+
+        <activity
             android:name=".ClipReaderActivity"
             android:excludeFromRecents="true"
             android:exported="false"

@@ -24,7 +24,6 @@ class ClipAccessibilityService : AccessibilityService() {
     private fun cancelPending() {
         pending?.let { handler.removeCallbacks(it) }
         pending = null
-        bubble.cancelFocusRequest()
         ClipReaderActivity.invalidate()
     }
     private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
@@ -32,9 +31,7 @@ class ClipAccessibilityService : AccessibilityService() {
         if (ClipCleanup.isSelfClearing) return@OnPrimaryClipChangedListener
         val fg = foregroundPkg ?: return@OnPrimaryClipChangedListener
         if (!allowed(fg)) return@OnPrimaryClipChangedListener
-        val current = runCatching { clipboard.primaryClip }.getOrNull()
-        if (current != null && (current.itemCount == 0 || current.getItemAt(0).text.isNullOrBlank())) return@OnPrimaryClipChangedListener
-        if (current == null && !runCatching { clipboard.hasPrimaryClip() }.getOrDefault(false)) return@OnPrimaryClipChangedListener
+        if (runCatching { clipboard.hasPrimaryClip() }.getOrNull() == false) return@OnPrimaryClipChangedListener
         copied(fg)
     }
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -108,7 +105,7 @@ class ClipAccessibilityService : AccessibilityService() {
             refreshBubble()
         }
         val fg = foregroundPkg ?: return
-        if (!system && pkg != fg) return
+        if ((!system && pkg != fg) || dismissed || !allowed(fg)) return
 
         val notice = (system && (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) ||
@@ -123,23 +120,27 @@ class ClipAccessibilityService : AccessibilityService() {
                 else -> COPY_NOTICE.matches(label)
             }
         }
-        if (!matches(e.contentDescription) && e.text.none { matches(it) }) return
+        if (!matches(e.contentDescription) && e.text.none { matches(it) }) {
+            if (!click || system) return
+            val node = e.source ?: return
+            try {
+                if (!matches(node.text) && !matches(node.contentDescription)) return
+            } finally {
+                @Suppress("DEPRECATION")
+                node.recycle()
+            }
+        }
         copied(fg)
     }
 
     private fun copied(fg: String) {
-        if (dismissed || fg != foregroundPkg || !allowed(fg) || pending != null) return
+        if (ClipCleanup.isSelfClearing || dismissed || fg != foregroundPkg || !allowed(fg) || pending != null) return
         // Los dos detectores pueden avisar antes de que MIUI confirme la escritura.
         val action = Runnable {
             pending = null
             if (dismissed || fg != foregroundPkg || !allowed(fg)) return@Runnable
             bubble.show(fg)
-            fun capture(): Boolean {
-                if (dismissed || fg != foregroundPkg || !allowed(fg)) return true
-                val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return false
-                return ClipReaderActivity.dispatch(this, clip, false) { bubble.holdForCleanup() }
-            }
-            if (!capture()) bubble.requestClipboard(::capture) { read(fg, false) }
+            read(fg, false)
         }
         pending = action
         handler.postDelayed(action, CopySignals.SETTLE_MS)
@@ -147,7 +148,7 @@ class ClipAccessibilityService : AccessibilityService() {
 
     private fun read(fg: String, tapped: Boolean) {
         if (fg != foregroundPkg || !allowed(fg)) return
-        val i = Intent(this, ClipReaderActivity::class.java).addFlags(
+        val i = Intent(this, ClipboardTrampolineActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_NO_ANIMATION or
                 Intent.FLAG_ACTIVITY_NO_HISTORY or

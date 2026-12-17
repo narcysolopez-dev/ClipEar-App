@@ -3,6 +3,6 @@
     android:accessibilityEventTypes="typeWindowStateChanged|typeNotificationStateChanged|typeAnnouncement|typeViewClicked|typeWindowContentChanged|typeViewTextChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:description="@string/a11y_description"
     android:notificationTimeout="0" />

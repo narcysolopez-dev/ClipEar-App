@@ -14,11 +14,11 @@ import android.os.Looper
  * Activity transparente: toma foco un instante para poder leer el portapapeles
  * (Android 10+ solo lo permite a la app con foco), pasa el texto al servicio y se cierra.
  */
-class ClipReaderActivity : Activity() {
+open class ClipReaderActivity : Activity() {
+    protected open val focusDelay = 0L
 
     private var done = false
     private val manual get() = intent.getBooleanExtra("manual", false)
-    private var attempts = 0
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,7 +31,6 @@ class ClipReaderActivity : Activity() {
         super.onNewIntent(newIntent)
         setIntent(newIntent)
         handler.removeCallbacksAndMessages(null)
-        attempts = 0
         done = false
         handler.postDelayed({ finishQuiet() }, 1200)
         if (hasWindowFocus()) scheduleRead()
@@ -45,7 +44,9 @@ class ClipReaderActivity : Activity() {
 
     private fun scheduleRead() {
         done = true
-        handler.post { readAndSpeak() }
+        handler.postDelayed({
+            if (hasWindowFocus() && !isFinishing) readAndSpeak() else done = false
+        }, focusDelay)
     }
 
     private fun readAndSpeak() {
@@ -55,23 +56,18 @@ class ClipReaderActivity : Activity() {
             finishQuiet()
             return
         }
-        val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
         val tapped = intent.getBooleanExtra("tapped", false)
         if (!manual && intent.getLongExtra("request", -1L) != generation) {
             finishQuiet()
             return
         }
-        var cleaning = false
-        if (clip != null && dispatch(this, clip, manual || tapped, manual, { cleaning = true })) {
-            if (cleaning) {
-                handler.removeCallbacksAndMessages(null)
-                handler.postDelayed({ finishQuiet() }, ClipCleanup.DELAY + 10L)
-            } else finishQuiet()
-            return
-        }
-        if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 100)
-        else {
-            Playback.report("No se pudo leer el portapapeles")
+        try {
+            val clip = cm.primaryClip
+            val handled = clip != null && dispatch(this, clip, manual || tapped, manual)
+            if (!handled && (manual || tapped)) Playback.report("No se pudo leer el portapapeles")
+        } catch (_: SecurityException) {
+            Playback.report("Acceso al portapapeles denegado")
+        } finally {
             finishQuiet()
         }
     }
@@ -96,7 +92,7 @@ class ClipReaderActivity : Activity() {
         fun invalidate() { generation++ }
 
         // El servicio y la actividad pasan por la misma comparación en el hilo principal.
-        fun dispatch(context: Context, clip: ClipData, explicit: Boolean, manual: Boolean = false, onCleanup: () -> Unit = {}): Boolean {
+        fun dispatch(context: Context, clip: ClipData, explicit: Boolean, manual: Boolean = false): Boolean {
             if (clip.itemCount == 0) return false
             if (!manual && clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
                 if (explicit) android.widget.Toast.makeText(context, "Contenido protegido.", android.widget.Toast.LENGTH_SHORT).show()
@@ -106,9 +102,9 @@ class ClipReaderActivity : Activity() {
             if (!explicit && stamp > 0 && System.currentTimeMillis() - stamp !in 0L..3500L) return false
             val raw = clip.getItemAt(0).text?.toString() ?: return false
             if (raw.isBlank()) return false
-            var submitted = false
-            val handled = recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
-                submitted = true
+            val lines = cleanSpeechLines(raw)
+            if (!manual) ClipCleanup.clearNow(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager, clip)
+            return recent.accept(lines, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
                 val replace = Playback.replace
                 if (replace != null) {
                     replace(cleaned)
@@ -127,11 +123,6 @@ class ClipReaderActivity : Activity() {
                     }
                 }
             }
-            if (handled && submitted && !manual) {
-                ClipCleanup.schedule(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager, clip)
-                onCleanup()
-            }
-            return handled
         }
     }
 }
