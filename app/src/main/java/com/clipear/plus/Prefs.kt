@@ -82,11 +82,16 @@ object Prefs {
     fun auto(c: Context) = sp(c).getBoolean("auto", false)
     fun pinned(c: Context) = sp(c).getBoolean("pinned", false)
     fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
-    fun online(c: Context) = sp(c).getBoolean("online", false)
-    fun gemini(c: Context) = sp(c).getString("gemini_voice", null) ?: Gemini.names.first()
-    fun setGemini(c: Context, voice: String) = sp(c).edit().putString("gemini_voice", voice).apply()
-    fun secret(c: Context) = sp(c).getString("api_cipher", null)
-    fun saveSecret(c: Context, value: String?) = sp(c).edit().putString("api_cipher", value).apply()
+    fun online(c: Context): Boolean {
+        val prefs = sp(c)
+        if (prefs.contains("api_cipher") || prefs.contains("gemini_voice") || prefs.contains("online")) {
+            prefs.edit().remove("api_cipher").remove("gemini_voice").remove("online").apply()
+        }
+        return prefs.getBoolean("edge_online", true)
+    }
+    fun edgeVoice(c: Context) = sp(c).getString("edge_voice", null)
+        ?.takeIf { it in EdgeProtocol.voices } ?: EdgeProtocol.voices.first()
+    fun setEdgeVoice(c: Context, value: String) = sp(c).edit().putString("edge_voice", value).apply()
     fun voice(c: Context): String = sp(c).getString(K_VOICE, "") ?: ""
     fun setVoice(c: Context, name: String) = sp(c).edit().putString(K_VOICE, name).apply()
 

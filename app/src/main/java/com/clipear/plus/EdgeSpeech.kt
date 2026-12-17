@@ -1,0 +1,151 @@
+package com.clipear.plus
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaFormat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import okhttp3.*
+import okio.ByteString
+import java.io.IOException
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.*
+import java.util.concurrent.TimeUnit
+
+internal object EdgeSpeech {
+    private const val URL = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+    private const val TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+    private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).build()
+    private fun id() = UUID.randomUUID().toString().replace("-", "")
+    private fun timestamp() = SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
+    private fun request(): Request {
+        val ticks = ((System.currentTimeMillis() / 1000 + 11644473600L) / 300) * 3000000000L
+        val hash = MessageDigest.getInstance("SHA-256").digest("$ticks$TOKEN".toByteArray())
+            .joinToString("") { "%02X".format(Locale.US, it) }
+        return Request.Builder().url("$URL?TrustedClientToken=$TOKEN&ConnectionId=${id()}" +
+            "&Sec-MS-GEC=$hash&Sec-MS-GEC-Version=2-143.0.3650.75")
+            .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0")
+            .header("Cookie", "muid=${id().uppercase(Locale.US)};")
+            .header("Accept-Language", "es-US,es;q=0.9").build()
+    }
+
+    class Call {
+        private val packets = Channel<ByteArray>(Channel.UNLIMITED)
+        @Volatile private var socket: WebSocket? = null
+        @Volatile private var cancelled = false
+
+        fun cancel() {
+            cancelled = true
+            socket?.cancel()
+            packets.cancel()
+        }
+
+        suspend fun stream(c: Context, text: String, voice: String, emit: suspend (ByteArray) -> Unit) {
+            check(!cancelled && Prefs.online(c))
+            val body = EdgeProtocol.ssml(text, voice, Prefs.rate(c), Prefs.pitch(c))
+            val listener = object : WebSocketListener() {
+                private var size = 0
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    val time = timestamp()
+                    val config = """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                    webSocket.send("X-Timestamp:$time\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n$config\r\n")
+                    webSocket.send("X-RequestId:${id()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${time}Z\r\nPath:ssml\r\n\r\n$body")
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("Path:turn.end", true)) {
+                        packets.close()
+                        webSocket.close(1000, null)
+                    }
+                }
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    try {
+                        size += bytes.size
+                        require(size <= 2000000)
+                        val audio = EdgeProtocol.audio(bytes.toByteArray())
+                        if (audio.isNotEmpty()) packets.trySend(audio)
+                    } catch (e: Exception) {
+                        packets.close(e)
+                        webSocket.cancel()
+                    }
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    packets.close(IOException("Conexión interrumpida", t))
+                }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    packets.close(IOException("Lectura incompleta"))
+                    webSocket.close(1000, null)
+                }
+            }
+            try {
+                socket = client.newWebSocket(request(), listener)
+                check(!cancelled)
+                decode(emit)
+            } finally {
+                cancel()
+            }
+        }
+
+        private suspend fun decode(emit: suspend (ByteArray) -> Unit) {
+            val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_MPEG)
+            try {
+                codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_MPEG, 24000, 1), null, null, 0)
+                codec.start()
+                val info = MediaCodec.BufferInfo()
+                var samples = 0L
+                var played = false
+                suspend fun drain(wait: Long): Boolean {
+                    val slot = codec.dequeueOutputBuffer(info, wait)
+                    if (slot < 0) return false
+                    val data = ByteArray(info.size)
+                    if (data.isNotEmpty()) {
+                        val out = requireNotNull(codec.getOutputBuffer(slot))
+                        out.position(info.offset)
+                        out.get(data)
+                    }
+                    codec.releaseOutputBuffer(slot, false)
+                    if (data.isNotEmpty()) {
+                        played = true
+                        emit(data)
+                    }
+                    return (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                }
+                suspend fun feed(frame: ByteArray?) {
+                    var slot = codec.dequeueInputBuffer(1000)
+                    var retries = 0
+                    while (slot < 0) {
+                        currentCoroutineContext().ensureActive()
+                        check(++retries < 500)
+                        drain(4000)
+                        slot = codec.dequeueInputBuffer(1000)
+                    }
+                    if (frame != null) requireNotNull(codec.getInputBuffer(slot)).put(frame)
+                    codec.queueInputBuffer(slot, 0, frame?.size ?: 0, samples * 1000000 / 24000,
+                        if (frame == null) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                    samples += 576
+                    drain(0)
+                }
+                val frames = EdgeProtocol.Frames()
+                while (true) {
+                    val packet = withTimeoutOrNull(8000) { packets.receiveCatching() }
+                        ?: throw IOException("Tiempo de espera agotado")
+                    packet.exceptionOrNull()?.let { throw it }
+                    val data = packet.getOrNull() ?: break
+                    for (frame in frames.append(data)) feed(frame)
+                }
+                check(samples > 0)
+                feed(null)
+                for (i in 0..300) {
+                    currentCoroutineContext().ensureActive()
+                    if (drain(5000)) break
+                }
+                check(played)
+            } finally {
+                codec.release()
+            }
+        }
+    }
+}

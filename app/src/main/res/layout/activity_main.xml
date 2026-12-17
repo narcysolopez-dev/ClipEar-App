@@ -120,15 +120,9 @@
         <LinearLayout android:id="@+id/cloud" android:orientation="vertical"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Gemini envía a Google el texto que se va a leer, incluidas las copias automáticas. Puede consumir cuota. Si falla, se usa la voz local." />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-                <EditText android:id="@+id/api_key" android:layout_width="0dp" android:layout_weight="1"
-                    android:layout_height="48dp" android:inputType="textPassword" android:singleLine="true"
-                    android:importantForAutofill="no" android:saveEnabled="false" android:hint="Gemini API Key" />
-                <com.google.android.material.button.MaterialButton android:textAllCaps="false"  android:id="@+id/save_key" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="Guardar" />
-            </LinearLayout>
-            <Spinner android:id="@+id/gemini_voice" android:layout_width="match_parent" android:layout_height="48dp" />
+                android:textSize="13sp" android:textColor="?attr/colorOnSurfaceVariant"
+                android:text="El texto que se lee, incluidas las copias automáticas, se envía a Microsoft. Si falla la conexión, se usará la voz local." />
+            <Spinner android:id="@+id/edge_voice" android:layout_width="match_parent" android:layout_height="48dp" />
         </LinearLayout>
         <TextView android:id="@+id/local_label" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:text="Voz local · Español (Estados Unidos)" />

@@ -53,7 +53,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var streamJob: Job? = null
-    private val requests = mutableSetOf<Gemini.Call>()
+    private val requests = mutableSetOf<EdgeSpeech.Call>()
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
@@ -79,7 +79,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         tts?.stop()
         online = Prefs.online(this)
         preparing = online
-        choice = Prefs.gemini(this)
+        choice = Prefs.edgeVoice(this)
         chunks = if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
@@ -87,14 +87,13 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         updateNotification()
         if (chunks.isEmpty()) { finishNow(); return }
         if (!online) local()
-        else if (Prefs.secret(this) == null) fallback("Falta la clave de Gemini")
         else playStream()
     }
 
-    // Cola acotada por fragmento. Los productores HTTP nunca bloquean el hilo de la interfaz.
+    // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
     private fun CoroutineScope.requestPart(position: Int): Channel<ByteArray> {
         val pipe = Channel<ByteArray>(8)
-        val task = Gemini.Call()
+        val task = EdgeSpeech.Call()
         requests.add(task)
         val text = chunks[position]
         val voice = choice
@@ -148,10 +147,6 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                                 first = false
                                 if (preparing) {
                                     audio.play()
-                                    runCatching {
-                                        audio.playbackParams = android.media.PlaybackParams()
-                                            .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
-                                    }
                                     preparing = false
                                     updateNotification()
                                 }
@@ -167,7 +162,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                fallback("Gemini no disponible")
+                fallback("Voz neuronal no disponible")
             }
         }
         streamJob?.start()
@@ -407,7 +402,7 @@ internal fun android.speech.tts.Voice.pending() =
     features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
 
 internal fun TextToSpeech.offlineSpanish() = voices.orEmpty()
-    .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired && !it.pending() }
+    .filter { it.locale.language == "es" && it.locale.country == "US" && !it.isNetworkConnectionRequired && !it.pending() }
     .sortedWith(compareBy({ !it.locale.country.equals("US", true) }, { it.name }))
 
 internal fun TextToSpeech.configureVoice(context: Context) {
@@ -418,6 +413,6 @@ internal fun TextToSpeech.configureVoice(context: Context) {
     val selected = list.firstOrNull { it.locale.country == "US" && it.name == saved }
     if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS) return
     for (v in list) if (setVoice(v) == TextToSpeech.SUCCESS) return
-    if (setLanguage(Locale("es", "US")) < 0 && setLanguage(Locale("es")) < 0)
-        android.widget.Toast.makeText(context, "Instala una voz en español en Android.", android.widget.Toast.LENGTH_LONG).show()
+    if (setLanguage(Locale("es", "US")) < 0)
+        android.widget.Toast.makeText(context, "Instala una voz en español de EE. UU. en Android.", android.widget.Toast.LENGTH_LONG).show()
 }

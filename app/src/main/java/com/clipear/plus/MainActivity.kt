@@ -203,43 +203,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun setupEngines() {
-        val field = findViewById<android.widget.EditText>(R.id.api_key)
-        val save = findViewById<Button>(R.id.save_key)
-        fun refresh() {
-            val saved = Prefs.secret(this) != null
-            field.hint = if (saved) "Clave guardada ••••" else "Gemini API Key"
-            save.text = if (saved && field.text.isEmpty()) "Borrar" else "Guardar"
+        choices(findViewById(R.id.edge_voice), EdgeProtocol.labels,
+            EdgeProtocol.voices.indexOf(Prefs.edgeVoice(this)).coerceAtLeast(0)) {
+            Prefs.setEdgeVoice(this, EdgeProtocol.voices[it])
         }
-        field.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) = refresh()
-        })
-        refresh()
-        save.setOnClickListener {
-            val value = field.text.toString().trim()
-            if (value.isEmpty() && Prefs.secret(this) == null) return@setOnClickListener
-            try {
-                Prefs.saveSecret(this, if (value.isEmpty()) null else Gemini.encrypt(value))
-                field.text.clear()
-                refresh()
-                Toast.makeText(this, if (value.isEmpty()) "Clave eliminada" else "Clave guardada", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "No se pudo proteger la clave.", Toast.LENGTH_LONG).show()
-            }
-        }
-        choices(findViewById(R.id.gemini_voice), Gemini.names,
-            Gemini.names.indexOf(Prefs.gemini(this)).coerceAtLeast(0)) { Prefs.setGemini(this, Gemini.names[it]) }
         fun display(online: Boolean) {
             findViewById<View>(R.id.cloud).visibility = if (online) View.VISIBLE else View.GONE
             spinner.visibility = if (online) View.GONE else View.VISIBLE
             findViewById<View>(R.id.local_label).visibility = spinner.visibility
         }
         display(Prefs.online(this))
-        choices(findViewById(R.id.motor), listOf("Voz del sistema (Offline, Español US)", "Voz Gemini (Online)"),
-            if (Prefs.online(this)) 1 else 0) {
-            Prefs.option(this, "online", it == 1)
-            display(it == 1)
+        choices(findViewById(R.id.motor), listOf("Voces Neuronales (Online)", "Voz del sistema (Offline)"),
+            if (Prefs.online(this)) 0 else 1) {
+            Prefs.option(this, "edge_online", it == 0)
+            display(it == 0)
         }
     }
 
@@ -247,7 +224,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val list = tts?.offlineSpanish().orEmpty().filter { it.locale.country.equals("US", true) }
         populating = true
         keys = list.map { it.name }
-        val labels = keys.ifEmpty { listOf("Sin voz es-US instalada. Se intentará otro español.") }
+        val labels = keys.ifEmpty { listOf("Instala una voz sin conexión de Español (EE. UU.).") }
         spinner.isEnabled = keys.isNotEmpty()
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
