@@ -109,11 +109,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         findViewById<Button>(R.id.btn_read_clip).setOnClickListener {
             startActivity(Intent(this, ClipReaderActivity::class.java).putExtra("manual", true))
         }
-        loadApps()
     }
 
     override fun onResume() {
         super.onResume()
+        loadApps()
         if (!starting) {
             if (ready && tts?.defaultEngine == engine) populate()
             else connect()
@@ -155,29 +155,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // ---- Apps permitidas ----
 
     private fun loadApps() {
-        Thread {
-            val pm = packageManager
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val apps = pm.queryIntentActivities(launcher, 0)
-                .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-                .filter { it.first != packageName }
-                .distinctBy { it.first }
-                .sortedBy { it.second.lowercase(Locale.getDefault()) }
-            val enabled = Prefs.apps(this)
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                val box = findViewById<LinearLayout>(R.id.apps_container)
-                box.removeAllViews()
-                for ((pkg, label) in apps) {
-                    val row = Switch(this)
-                    row.text = label
-                    row.minimumHeight = (48 * resources.displayMetrics.density).toInt()
-                    row.isChecked = pkg in enabled
-                    row.setOnCheckedChangeListener { _, on -> Prefs.setAppEnabled(this, pkg, on) }
-                    box.addView(row)
-                }
-            }
-        }.start()
+        val box = findViewById<LinearLayout>(R.id.apps_container)
+        box.removeAllViews()
+        val enabled = Prefs.apps(this)
+        for ((pkg, label) in Prefs.catalog) {
+            val row = Switch(this)
+            val title = android.text.SpannableString(label + "\n" + Prefs.packages(this, pkg))
+            title.setSpan(android.text.style.RelativeSizeSpan(0.78f), label.length + 1,
+                title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            row.text = title
+            row.minimumHeight = (60 * resources.displayMetrics.density).toInt()
+            row.isChecked = pkg in enabled
+            row.setOnCheckedChangeListener { _, on -> Prefs.setAppEnabled(this, pkg, on) }
+            box.addView(row)
+        }
     }
 
     // ---- Voz ----

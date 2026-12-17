@@ -12,7 +12,28 @@ object Prefs {
     private const val K_RATE = "rate"
     private const val K_PITCH = "pitch"
 
-    val DEFAULT_APPS = setOf("com.facebook.katana", "com.facebook.lite")
+    private const val TELEGRAM = "org.telegram.messenger"
+    private const val WEB = "org.telegram.messenger.web"
+    private const val SMS = "com.google.android.apps.messaging"
+    val catalog = linkedMapOf(
+        "com.facebook.katana" to "Facebook",
+        "com.facebook.lite" to "Facebook Lite",
+        "com.twitter.android" to "X",
+        "org.telegram.messenger" to "Telegram",
+        "com.google.android.keep" to "Notas de Keep",
+        "com.google.android.apps.messaging" to "Mensajes",
+        "com.instagram.android" to "Instagram",
+        "com.android.chrome" to "Chrome",
+        "com.google.android.gm" to "Gmail",
+        "com.google.android.apps.bard" to "Gemini",
+        "com.anthropic.claude" to "Claude",
+        "com.openai.chatgpt" to "ChatGPT",
+        "com.brave.browser" to "Brave",
+        "com.sirma.mobile.bible.android" to "Biblia",
+        "com.narcy.notesai" to "NotesAi"
+    )
+
+    private val DEFAULT_APPS = setOf("com.facebook.katana", "com.facebook.lite")
 
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -20,15 +41,42 @@ object Prefs {
     fun isEnabled(c: Context) = sp(c).getBoolean(K_ENABLED, true)
     fun setEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_ENABLED, v).apply()
 
-    fun apps(c: Context): MutableSet<String> =
-        HashSet(sp(c).getStringSet(K_APPS, DEFAULT_APPS) ?: DEFAULT_APPS)
+    fun smsPackage(c: Context): String? =
+        runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(c) }.getOrNull()
+            ?.takeUnless { it.isBlank() || it in catalog || it == WEB }
 
-    fun isAppEnabled(c: Context, pkg: String) = apps(c).contains(pkg)
+    fun packages(c: Context, key: String): String = when (key) {
+        TELEGRAM -> "$TELEGRAM\n$WEB"
+        SMS -> smsPackage(c)?.let { "$SMS\n$it" } ?: SMS
+        else -> key
+    }
+
+    // Normaliza la selección de v1.1 una sola vez. Un conjunto vacío es válido.
+    fun apps(c: Context): Set<String> {
+        val prefs = sp(c)
+        val saved = prefs.getStringSet(K_APPS, null) ?: return DEFAULT_APPS
+        if (prefs.getBoolean("catalog_v12", false)) return saved
+        val selected = saved.intersect(catalog.keys).toMutableSet()
+        if (WEB in saved) selected.add(TELEGRAM)
+        smsPackage(c)?.let { if (it in saved) selected.add(SMS) }
+        prefs.edit().putStringSet(K_APPS, selected).putBoolean("catalog_v12", true).apply()
+        return selected
+    }
+
+    fun isAppEnabled(c: Context, pkg: String): Boolean {
+        val selected = apps(c)
+        return when {
+            pkg in catalog -> pkg in selected
+            pkg == WEB -> TELEGRAM in selected
+            else -> SMS in selected && pkg == smsPackage(c)
+        }
+    }
 
     fun setAppEnabled(c: Context, pkg: String, on: Boolean) {
-        val s = apps(c)
-        if (on) s.add(pkg) else s.remove(pkg)
-        sp(c).edit().putStringSet(K_APPS, s).apply()
+        if (pkg !in catalog) return
+        val selected = apps(c).toMutableSet()
+        if (on) selected.add(pkg) else selected.remove(pkg)
+        sp(c).edit().putStringSet(K_APPS, selected).putBoolean("catalog_v12", true).apply()
     }
 
     fun auto(c: Context) = sp(c).getBoolean("auto", false)
