@@ -270,7 +270,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .putExtra(ReaderService.EXTRA_TEXT, getString(R.string.test_text)))
     }
 
-    private fun updateLabels()() {
+    private fun updateLabels() {
         labelSpeed.text = getString(R.string.speed_label, fmt(Prefs.progressToValue(seekSpeed.progress)))
         labelPitch.text = getString(R.string.pitch_label, fmt(Prefs.progressToValue(seekPitch.progress)))
     }
