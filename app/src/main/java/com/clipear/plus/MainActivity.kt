@@ -16,7 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
-import android.widget.Switch
+import com.google.android.material.materialswitch.MaterialSwitch as Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -43,7 +43,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val sw = findViewById<Switch>(R.id.switch_enabled)
         sw.isChecked = Prefs.isEnabled(this)
-        sw.setOnCheckedChangeListener { _, on -> Prefs.setEnabled(this, on) }
+        fun status(on: Boolean) { sw.text = if (on) "Lector activado" else "Lector desactivado" }
+        status(sw.isChecked)
+        sw.setOnCheckedChangeListener { _, on -> Prefs.setEnabled(this, on); status(on) }
 
         btnA11y = findViewById(R.id.btn_accessibility)
         btnA11y.setOnClickListener {
@@ -136,7 +138,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun refreshStatus() {
         findViewById<Button>(R.id.btn_overlay).text = if (Settings.canDrawOverlays(this))
-            "BURBUJA FLOTANTE: ACTIVADA ✓" else "BURBUJA FLOTANTE: ACTIVAR"
+            "Burbuja flotante · Activada ✓" else "Burbuja flotante · Activar"
         val a11y = isAccessibilityOn()
         btnA11y.setText(if (a11y) R.string.a11y_on else R.string.a11y_off)
         val notif = Build.VERSION.SDK_INT < 33 ||
@@ -163,6 +165,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val title = android.text.SpannableString(label + "\n" + Prefs.packages(this, pkg))
             title.setSpan(android.text.style.RelativeSizeSpan(0.78f), label.length + 1,
                 title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            title.setSpan(android.text.style.ForegroundColorSpan(
+                com.google.android.material.color.MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSurfaceVariant)
+            ), label.length + 1, title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            row.textSize = 16f
+            row.switchPadding = (10 * resources.displayMetrics.density).toInt()
             row.text = title
             row.minimumHeight = (60 * resources.displayMetrics.density).toInt()
             row.isChecked = pkg in enabled

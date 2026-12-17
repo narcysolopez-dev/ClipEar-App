@@ -7,7 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import android.media.MediaDataSource
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -113,19 +113,26 @@ internal object Gemini {
                 http.disconnect()
             }
             check(!cancelled && wav.size > 44)
-            val file = File.createTempFile("voice-", ".wav", c.cacheDir)
             val player = MediaPlayer()
             try {
-                file.writeBytes(wav)
-                file.inputStream().use { player.setDataSource(it.fd) }
+                player.setDataSource(object : MediaDataSource() {
+                    override fun getSize() = wav.size.toLong()
+                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                        if (size == 0) return 0
+                        if (position < 0 || position >= wav.size) return -1
+                        val start = position.toInt()
+                        val count = minOf(size, wav.size - start)
+                        wav.copyInto(buffer, offset, start, start + count)
+                        return count
+                    }
+                    override fun close() {}
+                })
                 player.prepare()
                 check(!cancelled)
                 return player
             } catch (e: Exception) {
                 player.release()
                 throw e
-            } finally {
-                file.delete()
             }
         }
     }

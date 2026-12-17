@@ -16,6 +16,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import kotlinx.coroutines.*
 
 /**
  * ForegroundService que lee el texto con TextToSpeech nativo.
@@ -46,7 +47,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         return START_NOT_STICKY
     }
 
-    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var download: Job? = null
+    private var queued: android.media.MediaPlayer? = null
+    private var failedAhead = false
     private var call: Gemini.Call? = null
     private var player: android.media.MediaPlayer? = null
     private var online = false
@@ -55,6 +59,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private fun cancelAudio() {
         call?.cancel()
         call = null
+        download?.cancel()
+        download = null
+        queued?.release()
+        queued = null
+        failedAhead = false
         player?.release()
         player = null
         online = false
@@ -62,10 +71,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private fun load(text: String) {
         cancelAudio()
+        Playback.stop = ::finishNow
         tts?.stop()
         online = Prefs.online(this)
         choice = Prefs.gemini(this)
-        chunks = split(text, if (online) 520 else 3000)
+        chunks = if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
         gen++
@@ -76,32 +86,63 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         else fetch()
     }
 
-    private fun fetch() {
+    // Una sola petición en curso. La identidad de la llamada invalida respuestas tardías.
+    private fun fetch(target: Int = index) {
+        if (call != null || target !in chunks.indices || !online) return
         val task = Gemini.Call()
         call = task
-        val text = chunks[index]
+        val text = chunks[target]
         val voice = choice
-        worker.execute {
-            val result = try { task.fetch(applicationContext, text, voice) } catch (_: Exception) { null }
-            main.post {
-                if (task !== call) { result?.release(); return@post }
+        download = scope.launch {
+            var owned: android.media.MediaPlayer? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    owned = task.fetch(applicationContext, text, voice)
+                }
+                if (call !== task) return@launch
                 call = null
-                if (result == null) { fallback("Gemini no disponible"); return@post }
-                player = result
-                result.setOnErrorListener { mp, _, _ ->
-                    if (mp === player) fallback("Error de audio")
-                    true
+                val mp = checkNotNull(owned)
+                owned = null
+                if (target == index) activate(mp) else queued = mp
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (call === task) {
+                    call = null
+                    if (target == index) fallback("Gemini no disponible")
+                    else failedAhead = true
                 }
-                result.setOnCompletionListener { mp ->
-                    if (mp === player) {
-                        player = null
-                        mp.release()
-                        index++
-                        if (index >= chunks.size) finishNow() else if (!paused) fetch()
-                    }
-                }
-                if (!paused) startPlayer(result)
+            } finally {
+                owned?.release()
             }
+        }
+    }
+
+    private fun activate(mp: android.media.MediaPlayer) {
+        player = mp
+        mp.setOnErrorListener { source, _, _ ->
+            if (source === player) fallback("Error de audio")
+            true
+        }
+        mp.setOnCompletionListener { done ->
+            if (done === player) {
+                player = null
+                done.release()
+                index++
+                val next = queued
+                queued = null
+                when {
+                    index >= chunks.size -> finishNow()
+                    failedAhead -> fallback("Gemini no disponible")
+                    next != null -> activate(next)
+                    else -> { updateNotification(); fetch() }
+                }
+            }
+        }
+        if (!paused) startPlayer(mp)
+        if (online) {
+            updateNotification()
+            if (!paused) fetch(index + 1)
         }
     }
 
@@ -119,6 +160,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private fun fallback(reason: String) {
         cancelAudio()
+        updateNotification()
         android.widget.Toast.makeText(this, "$reason. Usando voz local.", android.widget.Toast.LENGTH_SHORT).show()
         local()
     }
@@ -209,7 +251,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             val mp = player
             if (mp != null) {
                 if (paused) runCatching { mp.pause() }.onFailure { fallback("Error al pausar") }
-                else startPlayer(mp)
+                else {
+                    startPlayer(mp)
+                    if (queued == null && !failedAhead) fetch(index + 1)
+                }
             } else if (!paused && call == null) fetch()
         } else if (ready) {
             gen++
@@ -232,6 +277,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        Playback.stop = null
         Playback.update(0)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -239,11 +285,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         cancelAudio()
-        worker.shutdownNow()
+        scope.cancel()
         gen++
         tts?.stop()
         tts?.shutdown()
         tts = null
+        Playback.stop = null
         Playback.update(0)
         super.onDestroy()
     }
@@ -261,7 +308,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(if (paused) R.string.notif_paused else R.string.notif_reading))
+            .setContentText(when {
+                paused -> getString(R.string.notif_paused)
+                online && player == null -> "Generando audio con Gemini…"
+                else -> getString(R.string.notif_reading)
+            })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -289,7 +340,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification() {
-        Playback.update(if (paused) 2 else 1)
+        Playback.update(if (paused) 2 else if (online && player == null) 3 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
     }

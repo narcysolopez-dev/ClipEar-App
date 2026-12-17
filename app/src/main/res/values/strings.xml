@@ -7,10 +7,10 @@
     <string name="reader_enabled_hint">Lee en voz alta el texto que copias en las apps permitidas</string>
 
     <string name="section_permissions">Permisos</string>
-    <string name="a11y_on">Accesibilidad: activada ✓</string>
-    <string name="a11y_off">Accesibilidad: toca para activar</string>
-    <string name="notif_on">Notificaciones: activadas ✓</string>
-    <string name="notif_off">Notificaciones: toca para permitir</string>
+    <string name="a11y_on">Accesibilidad · Activada ✓</string>
+    <string name="a11y_off">Accesibilidad · Activar</string>
+    <string name="notif_on">Notificaciones · Activadas ✓</string>
+    <string name="notif_off">Notificaciones · Permitir</string>
 
     <string name="section_apps">Aplicaciones permitidas</string>
     <string name="loading_apps">Cargando aplicaciones…</string>
@@ -31,5 +31,5 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_stop">Detener</string>
 
-    <string name="about">ClipEar v1.0 — By. Narc Lopez</string>
+    <string name="about">ClipEar v1.4 — By. Narc Lopez</string>
 </resources>

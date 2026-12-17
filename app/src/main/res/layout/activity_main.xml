@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
@@ -14,14 +14,21 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/app_name"
-            android:textSize="28sp"
+            android:textColor="?attr/colorPrimary" android:textSize="32sp" android:letterSpacing="-0.03"
             android:textStyle="bold" />
 
-        <Switch
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
+            app:cardElevation="0dp" app:strokeWidth="0dp"
+            app:cardBackgroundColor="?attr/colorPrimaryContainer">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/switch_enabled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            
             android:minHeight="48dp"
             android:text="@string/reader_enabled"
             android:textSize="18sp" />
@@ -31,63 +38,59 @@
             android:layout_height="wrap_content"
             android:text="@string/reader_enabled_hint"
             android:textSize="13sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            style="@android:style/TextAppearance.DeviceDefault.Medium"
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
+            app:cardElevation="0dp" app:strokeWidth="0dp"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView
+            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
             android:text="@string/section_permissions"
             android:textStyle="bold" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton android:textAllCaps="false" style="@style/Widget.Material3.Button.OutlinedButton"
             android:id="@+id/btn_accessibility"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton android:textAllCaps="false" style="@style/Widget.Material3.Button.OutlinedButton"
             android:id="@+id/btn_notifications"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <Button android:id="@+id/btn_overlay"
+        <com.google.android.material.button.MaterialButton android:textAllCaps="false" style="@style/Widget.Material3.Button.OutlinedButton" android:id="@+id/btn_overlay"
             android:layout_width="match_parent" android:layout_height="wrap_content" />
 
-        <Switch android:id="@+id/auto_read"
+        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/auto_read"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:text="Leer automáticamente al detectar una copia" />
 
-        <Switch android:id="@+id/pinned"
+        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/pinned"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:text="Mantener la burbuja en apps permitidas" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            style="@android:style/TextAppearance.DeviceDefault.Medium"
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
+            app:cardElevation="0dp" app:strokeWidth="0dp"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView
+            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/section_apps"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/apps_container"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/apps_loading"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="8dp"
-                android:text="@string/loading_apps" />
-        </LinearLayout>
-
-        <TextView
-            style="@android:style/TextAppearance.DeviceDefault.Medium"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
             android:text="@string/section_voice"
             android:textStyle="bold" />
 
@@ -102,7 +105,7 @@
                 <EditText android:id="@+id/api_key" android:layout_width="0dp" android:layout_weight="1"
                     android:layout_height="48dp" android:inputType="textPassword" android:singleLine="true"
                     android:importantForAutofill="no" android:saveEnabled="false" android:hint="Gemini API Key" />
-                <Button android:id="@+id/save_key" android:layout_width="wrap_content"
+                <com.google.android.material.button.MaterialButton android:textAllCaps="false"  android:id="@+id/save_key" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="Guardar" />
             </LinearLayout>
             <Spinner android:id="@+id/gemini_voice" android:layout_width="match_parent" android:layout_height="48dp" />
@@ -139,18 +142,51 @@
             android:layout_height="wrap_content"
             android:max="30" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton android:textAllCaps="false" 
             android:id="@+id/btn_test"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/test_voice" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton android:textAllCaps="false" style="@style/Widget.Material3.Button.OutlinedButton"
             android:id="@+id/btn_read_clip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Leer portapapeles" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
+            app:cardElevation="0dp" app:strokeWidth="0dp"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView
+            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="@string/section_apps"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/apps_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/apps_loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:text="@string/loading_apps" />
+        </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <TextView
             android:layout_width="match_parent"

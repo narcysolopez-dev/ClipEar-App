@@ -70,6 +70,7 @@ class ClipAccessibilityService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (lastTrigger != 0L && now - lastTrigger < 650) return
         lastTrigger = now
+        Playback.stop?.invoke()
         bubble.show(fg, Prefs.pinned(this))
         if (Prefs.auto(this)) read(fg, false)
     }

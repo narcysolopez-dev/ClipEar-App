@@ -50,6 +50,9 @@ jobs:
             echo "::warning::No hay secrets de firma; se usa keystore/clipear-fallback.jks (firma fija, ver README)."
           fi
 
+      - name: Probar fragmentación
+        run: gradle :app:testDebugUnitTest --no-daemon
+
       - name: Compilar release
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 

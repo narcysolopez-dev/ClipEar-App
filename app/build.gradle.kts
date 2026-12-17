@@ -11,8 +11,8 @@ android {
         applicationId = "com.clipear.plus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     // Firma fija: GitHub Secrets (CI) -> variables de entorno; si no existen,
@@ -59,22 +59,13 @@ android {
         includeInBundle = false
     }
 
-    packaging {
-        resources {
-            excludes += setOf(
-                "/META-INF/**",
-                "/kotlin/**",
-                "/DebugProbesKt.bin",
-                "**.kotlin_builtins",
-                "**.kotlin_module",
-                "**.version"
-            )
-        }
-    }
-
     lint {
         abortOnError = false
     }
 }
 
-// Sin dependencias externas (solo la stdlib de Kotlin, que R8 reduce al mínimo).
+dependencies {
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
+}

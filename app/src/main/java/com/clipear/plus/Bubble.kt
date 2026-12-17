@@ -10,6 +10,7 @@ import android.widget.*
 
 /** Solo estado de reproducción, en el hilo principal. No conserva texto. */
 internal object Playback {
+    var stop: (() -> Unit)? = null
     var listener: ((Int) -> Unit)? = null
     var state = 0
         private set
@@ -35,12 +36,13 @@ internal class Bubble(
     }
     private val panel = LinearLayout(service).apply {
         background = GradientDrawable().apply {
-            setColor(0xFF20232B.toInt())
+            setColor(0xFF201F2C.toInt())
             cornerRadius = dp(28).toFloat()
-            setStroke(dp(1), 0xFF535866.toInt())
+            setStroke(dp(1), 0xFF635B79.toInt())
         }
         elevation = dp(5).toFloat()
-        setPadding(dp(4), dp(3), dp(4), dp(3))
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(6), dp(6), dp(6), dp(6))
     }
     private var source: String? = null
     private var pinned = false
@@ -54,16 +56,31 @@ internal class Bubble(
         setOnClickListener { action() }
         panel.addView(this, dp(48), dp(48))
     }
+    private val loading = ProgressBar(service, null, android.R.attr.progressBarStyleSmall).apply {
+        contentDescription = "Generando audio con Gemini"
+        indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFCDBDFF.toInt())
+        panel.addView(this, dp(32), dp(32))
+    }
     private val play = button(android.R.drawable.ic_media_play, "Escuchar") {
         if (Playback.state == 0) source?.let { read(it, true) }
         else command(ReaderService.ACTION_TOGGLE)
     }
     private val stop = button(android.R.drawable.ic_delete, "Detener") {
-        command(ReaderService.ACTION_STOP)
+        Playback.stop?.invoke()
     }
-    private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar") { hide() }
+    private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar y detener") {
+        Playback.stop?.invoke()
+        hide()
+    }
 
     init {
+        play.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFFCDBDFF.toInt())
+        }
+        play.setColorFilter(0xFF29165E.toInt())
+        stop.setColorFilter(0xFFFFA8B1.toInt())
+        close.setColorFilter(0xFFD9D5E6.toInt())
         stop.setImageDrawable(GradientDrawable().apply {
             setSize(dp(17), dp(17))
             cornerRadius = dp(3).toFloat()
@@ -138,8 +155,9 @@ internal class Bubble(
     }
 
     private fun render(state: Int) {
-        play.setImageResource(if (state == 1) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-        play.contentDescription = when (state) { 1 -> "Pausar"; 2 -> "Reanudar"; else -> "Escuchar" }
+        loading.visibility = if (state == 3) View.VISIBLE else View.GONE
+        play.setImageResource(if (state == 1 || state == 3) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        play.contentDescription = when (state) { 1, 3 -> "Pausar"; 2 -> "Reanudar"; else -> "Escuchar" }
         stop.visibility = if (state == 0) View.GONE else View.VISIBLE
     }
 
