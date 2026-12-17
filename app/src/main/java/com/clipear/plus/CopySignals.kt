@@ -1,7 +1,7 @@
 package com.clipear.plus
 
 internal object CopySignals {
-    const val SETTLE_MS = 250L
+    const val SETTLE_MS = 300L
     private val word = Regex("""\b(copiad[oa]s?|portapapeles|copied|clipboard)\b""", RegexOption.IGNORE_CASE)
     private val panels = listOf("notificationshade", "notificationpanel", "controlcenter",
         "quicksettings", "statusbarwindow", "notificationstack", "qscontainer")
@@ -13,6 +13,10 @@ internal object CopySignals {
         .any { name.contains(it, ignoreCase = true) }
     const val FOCUS_MS = 120L
     private val action = Regex("""\b(copiar|copy)\b""", RegexOption.IGNORE_CASE)
-    fun copyButton(label: String) = action.containsMatchIn(label)
-    fun notice(label: String) = word.containsMatchIn(label)
+    private val accents = Regex("""\p{M}+""")
+    private fun fold(label: String) = java.text.Normalizer.normalize(label, java.text.Normalizer.Form.NFD)
+        .replace(accents, "")
+    fun trigger(label: String) = fold(label).let { action.containsMatchIn(it) || word.containsMatchIn(it) }
+    fun copyButton(label: String) = action.containsMatchIn(fold(label))
+    fun notice(label: String) = word.containsMatchIn(fold(label))
 }

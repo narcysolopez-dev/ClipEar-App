@@ -46,12 +46,21 @@ class GeminiProtocolTest {
         assertArrayEquals(byteArrayOf(1,0,0,0), audio.bytes)
     }
 
+    @Test fun screenText() {
+        assertEquals("", readableBlock("Hace 12 minutos"))
+        assertEquals("", readableBlock("Icono de notificaciones"))
+        assertEquals("Esta es una publicación", readableBlock("Esta es una publicación 🔥"))
+    }
+
     @Test fun copyNotShade() {
+        for (label in listOf("COPIÁR", "CÓPIADO", "Copy", "COPIED", "Portapápeles", "Clipboard"))
+            assertTrue(CopySignals.trigger(label))
+        assertFalse(CopySignals.trigger("copyright"))
         assertTrue(CopySignals.panel("NotificationShadeWindowView"))
         assertFalse(CopySignals.clipOverlay("NotificationShadeWindowView"))
         assertTrue(CopySignals.clipOverlay("com.android.systemui.clipboardoverlay.ClipboardOverlayView"))
         assertTrue(CopySignals.copyButton("copiar publicación"))
-        assertEquals(250L, CopySignals.SETTLE_MS)
+        assertEquals(300L, CopySignals.SETTLE_MS)
         assertEquals(120L, CopySignals.FOCUS_MS)
         assertTrue(CopySignals.copyButton("Botón, Copiar texto de Facebook"))
         assertTrue(CopySignals.copyButton("Copy post"))

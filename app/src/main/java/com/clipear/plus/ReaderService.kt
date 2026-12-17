@@ -442,6 +442,26 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     companion object {
+        fun startReading(context: Context, cleaned: String): Boolean {
+            if (cleaned.isBlank()) return false
+            return Playback.replace?.let {
+                it(cleaned)
+                true
+            } ?: run {
+                val intent = Intent(context, ReaderService::class.java)
+                    .setAction(ReaderService.ACTION_READ)
+                    .putExtra(ReaderService.EXTRA_TEXT, cleaned)
+                try {
+                    val started = context.startForegroundService(intent) != null
+                    if (started) Playback.update(3)
+                    started
+                } catch (e: RuntimeException) {
+                    android.util.Log.w("ClipEar", "Inicio del lector: " + e.javaClass.simpleName)
+                    false
+                }
+            }
+        }
+
         const val ACTION_READ = "com.clipear.plus.READ"
         const val ACTION_TOGGLE = "com.clipear.plus.TOGGLE"
         const val ACTION_STOP = "com.clipear.plus.STOP"

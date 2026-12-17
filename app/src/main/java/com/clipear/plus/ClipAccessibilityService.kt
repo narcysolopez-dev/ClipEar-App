@@ -8,6 +8,7 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import java.util.Locale
+import kotlinx.coroutines.*
 
 /**
  * Detecta la app en primer plano y los avisos de "texto copiado".
@@ -21,7 +22,32 @@ class ClipAccessibilityService : AccessibilityService() {
     private var dismissed = false
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pending: Runnable? = null
+    private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var screenJob: Job? = null
+
+    internal fun readScreen() {
+        val pkg = foregroundPkg ?: return
+        if (dismissed || !allowed(pkg)) return
+        cancelPending()
+        screenJob = screenScope.launch {
+            val text = try {
+                withContext(Dispatchers.IO) {
+                    rootInActiveWindow?.let { visibleText(it, pkg) }.orEmpty()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                ""
+            }
+            if (pkg != foregroundPkg || dismissed || !allowed(pkg)) return@launch
+            if (text.isBlank()) bubble.error("Sin texto visible para leer")
+            else if (!ReaderService.startReading(this@ClipAccessibilityService, text))
+                bubble.error("No se pudo iniciar la lectura")
+        }
+    }
+
     private fun cancelPending() {
+        screenJob?.cancel()
         pending?.let { handler.removeCallbacks(it) }
         pending = null
         ClipReaderActivity.invalidate()
@@ -71,6 +97,7 @@ class ClipAccessibilityService : AccessibilityService() {
         Playback.onBubbleError = null
         Playback.listener = null
         bubble.hide()
+        screenScope.cancel()
         super.onDestroy()
     }
 
@@ -107,21 +134,21 @@ class ClipAccessibilityService : AccessibilityService() {
         val fg = foregroundPkg ?: return
         if ((!system && pkg != fg) || dismissed || !allowed(fg)) return
 
-        val notice = (system && (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
-            e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) ||
-            e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
-            e.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT
+        val content = e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        val notification = e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         fun matches(s: CharSequence?): Boolean {
-            if (s == null || s.length !in 4..200) return false
-            val label = s.toString().trim().lowercase(Locale.ROOT).trimEnd('.', '!')
+            if (s == null || s.length < 4) return false
+            val label = s.toString().trim()
             return when {
-                click -> label in COPY_ACTIONS || CopySignals.copyButton(label)
-                notice -> CopySignals.notice(label)
-                else -> COPY_NOTICE.matches(label)
+                click || notification -> CopySignals.trigger(label)
+                content || e.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT ||
+                    (system && e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) ->
+                    label.length <= 200 && CopySignals.notice(label)
+                else -> COPY_NOTICE.matches(label.lowercase(Locale.ROOT))
             }
         }
         if (!matches(e.contentDescription) && e.text.none { matches(it) }) {
-            if (!click || system) return
+            if ((!click && !content && !notification) || system) return
             val node = e.source ?: return
             try {
                 if (!matches(node.text) && !matches(node.contentDescription)) return
@@ -134,7 +161,9 @@ class ClipAccessibilityService : AccessibilityService() {
     }
 
     private fun copied(fg: String) {
-        if (ClipCleanup.isSelfClearing || dismissed || fg != foregroundPkg || !allowed(fg) || pending != null) return
+        if (ClipCleanup.isSelfClearing || dismissed || fg != foregroundPkg || !allowed(fg)) return
+        pending?.let { handler.removeCallbacks(it) }
+        screenJob?.cancel()
         // Los dos detectores pueden avisar antes de que MIUI confirme la escritura.
         val action = Runnable {
             pending = null
@@ -176,7 +205,6 @@ class ClipAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private companion object {
-        val COPY_ACTIONS = setOf("copiar", "copiar texto", "copy", "copy text")
         val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
     }
 }

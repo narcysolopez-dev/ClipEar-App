@@ -102,27 +102,13 @@ open class ClipReaderActivity : Activity() {
             if (!explicit && stamp > 0 && System.currentTimeMillis() - stamp !in 0L..3500L) return false
             val raw = clip.getItemAt(0).text?.toString() ?: return false
             if (raw.isBlank()) return false
-            val lines = cleanSpeechLines(raw)
-            if (!manual) ClipCleanup.clearNow(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager, clip)
-            return recent.accept(lines, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
-                val replace = Playback.replace
-                if (replace != null) {
-                    replace(cleaned)
-                    true
-                } else {
-                    val intent = Intent(context, ReaderService::class.java)
-                        .setAction(ReaderService.ACTION_READ)
-                        .putExtra(ReaderService.EXTRA_TEXT, cleaned)
-                    try {
-                        val started = context.startForegroundService(intent) != null
-                        if (started) Playback.update(3)
-                        started
-                    } catch (e: RuntimeException) {
-                        android.util.Log.w("ClipEar", "Inicio del lector: " + e.javaClass.simpleName)
-                        false
-                    }
-                }
+            val accepted = recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
+                ReaderService.startReading(context, cleaned)
             }
+            if (accepted && !manual) {
+                ClipCleanup.clearNow(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager, clip)
+            }
+            return accepted
         }
     }
 }

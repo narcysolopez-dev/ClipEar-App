@@ -87,6 +87,12 @@ internal class Bubble(
         if (Playback.state == 0) source?.let { read(it, true) }
         else command(ReaderService.ACTION_TOGGLE)
     }
+    private val screenReader = button(R.drawable.ic_read_screen, "Leer pantalla") {
+        service.readScreen()
+    }.apply {
+        tooltipText = "Leer pantalla"
+        setColorFilter(0xFFCDBDFF.toInt())
+    }
     private val stop = button(android.R.drawable.ic_delete, "Detener") {
         Playback.stop?.invoke()
     }
@@ -142,7 +148,7 @@ internal class Bubble(
             }
             true
         }
-        for (v in listOf(play, stop, close, panel)) v.setOnTouchListener(drag)
+        for (v in listOf(play, screenReader, stop, close, panel)) v.setOnTouchListener(drag)
     }
 
     private fun command(action: String) {

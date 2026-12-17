@@ -12,8 +12,12 @@ internal class RecentCopy {
         if (text.isBlank()) return true
         if (!explicit && text == lastReadText &&
             (now - lastTime < 2000L || (stamp > 0 && stamp == lastStamp))) return true
-        if (!start(lines)) return false
+        val previous = lastReadText
         lastReadText = text
+        if (!start(lines)) {
+            lastReadText = previous
+            return false
+        }
         lastTime = now
         lastStamp = stamp
         return true
