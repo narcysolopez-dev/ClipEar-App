@@ -1,0 +1,77 @@
+name: Build y publicar en Releases
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Aceptar licencias del SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Preparar keystore (secrets o fallback fijo)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/clipear.jks"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/clipear.jks"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Firmando con el keystore de GitHub Secrets."
+          else
+            echo "::warning::No hay secrets de firma; se usa keystore/clipear-fallback.jks (firma fija, ver README)."
+          fi
+
+      - name: Compilar release
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Renombrar APK con la versión
+        id: apk
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          SRC=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p dist
+          cp "$SRC" "dist/ClipEar-v${VERSION}.apk"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - name: Publicar en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.apk.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: ClipEar v${{ steps.apk.outputs.version }}
+          body: |
+            ClipEar v${{ steps.apk.outputs.version }} — By. Narc Lopez
+            Instala el APK encima de la versión anterior (misma firma).
+          files: dist/ClipEar-v${{ steps.apk.outputs.version }}.apk
+          overwrite_files: true
+          fail_on_unmatched_files: true

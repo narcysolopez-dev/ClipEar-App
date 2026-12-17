@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipEar</string>
+    <string name="a11y_description">ClipEar detecta cuándo copias texto en las apps permitidas (por ejemplo Facebook) para leerlo en voz alta. No lee ni guarda el contenido de tu pantalla.</string>
+
+    <string name="reader_enabled">Lector activado</string>
+    <string name="reader_enabled_hint">Lee en voz alta el texto que copias en las apps permitidas</string>
+
+    <string name="section_permissions">Permisos</string>
+    <string name="a11y_on">Accesibilidad: activada ✓</string>
+    <string name="a11y_off">Accesibilidad: toca para activar</string>
+    <string name="notif_on">Notificaciones: activadas ✓</string>
+    <string name="notif_off">Notificaciones: toca para permitir</string>
+
+    <string name="section_apps">Aplicaciones permitidas</string>
+    <string name="loading_apps">Cargando aplicaciones…</string>
+
+    <string name="section_voice">Personalización de voz</string>
+    <string name="voice_label">Voz / idioma</string>
+    <string name="voice_default">Predeterminada del sistema</string>
+    <string name="speed_label">Velocidad: %1$s×</string>
+    <string name="pitch_label">Tono: %1$s</string>
+    <string name="test_voice">Probar voz</string>
+    <string name="test_text">Hola, así suena ClipEar con esta voz.</string>
+    <string name="tts_error">No se pudo iniciar el motor de voz.</string>
+
+    <string name="notif_channel">Lectura en voz alta</string>
+    <string name="notif_reading">Leyendo texto copiado…</string>
+    <string name="notif_paused">Lectura en pausa</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_resume">Reanudar</string>
+    <string name="action_stop">Detener</string>
+
+    <string name="about">ClipEar v1.0 — By. Narc Lopez</string>
+</resources>
