@@ -28,12 +28,17 @@ class EdgeProtocolTest {
 
     @Test fun edgeLive() = kotlinx.coroutines.runBlocking {
         org.junit.Assume.assumeTrue(System.getenv("GITHUB_ACTIONS") == "true")
+        println("Edge probe catalog: " + runCatching { EdgeSpeech.catalog().joinToString() }.getOrElse { it.message })
         val hashes = mutableSetOf<Int>()
         for (voice in EdgeProtocol.voices) {
             val body = EdgeProtocol.ssml("Hola, esta es una prueba de lectura.", voice, 1f, 1f)
             val bytes = try { EdgeSpeech.Call().probe(body) } catch (e: Exception) {
                 println("Edge probe $voice: ${e.message} ${e.cause?.javaClass?.simpleName}")
-                continue
+                try { EdgeSpeech.Call().probe(EdgeSpeech.fullName(body, voice)) }
+                catch (failure: Exception) {
+                    println("Edge probe full $voice: ${failure.message}")
+                    continue
+                }
             }
             val count = EdgeProtocol.Frames().append(bytes).size
             println("Edge probe $voice: ${bytes.size} bytes, $count frames, hash ${bytes.contentHashCode()}")

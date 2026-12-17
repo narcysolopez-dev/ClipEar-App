@@ -31,13 +31,31 @@ internal object EdgeSpeech {
             .header("Accept-Language", "es-US,es;q=0.9").build()
     }
 
+    internal fun catalog(): List<String> {
+        val base = request()
+        val url = base.url.newBuilder().encodedPath("/consumer/speech/synthesize/readaloud/voices/list")
+            .removeAllQueryParameters("ConnectionId").build()
+        client.newCall(base.newBuilder().url(url).build()).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            val json = response.body?.string().orEmpty()
+            return Regex("es-MX-[A-Za-z]+Neural").findAll(json).map { it.value }.distinct().toList()
+        }
+    }
+
+    internal fun fullName(body: String, voice: String) = body.replaceFirst(
+        "<voice name='$voice'>",
+        "<voice name='Microsoft Server Speech Text to Speech Voice (${voice.take(5)}, ${voice.substring(6)})'>"
+    )
+
     class Call {
+        @Volatile private var alternate: Call? = null
         private val packets = Channel<ByteArray>(Channel.UNLIMITED)
         @Volatile private var socket: WebSocket? = null
         @Volatile private var cancelled = false
 
         fun cancel() {
             cancelled = true
+            alternate?.cancel()
             socket?.cancel()
             packets.cancel()
         }
@@ -45,7 +63,23 @@ internal object EdgeSpeech {
         suspend fun stream(c: Context, text: String, voice: String, emit: suspend (ByteArray) -> Unit) {
             check(!cancelled && Prefs.online(c))
             val body = EdgeProtocol.ssml(text, voice, Prefs.rate(c), Prefs.pitch(c))
-            receive(body) { decode(emit) }
+            var started = false
+            try {
+                receive(body) { decode { started = true; emit(it) } }
+            } catch (e: IOException) {
+                if (started || cancelled || e.message != "Lectura incompleta") throw e
+                currentCoroutineContext().ensureActive()
+                val other = Call()
+                alternate = other
+                check(!cancelled && Prefs.online(c))
+                try {
+                    other.receive(fullName(body, voice)) { other.decode(emit) }
+                } catch (failure: IOException) {
+                    throw IOException("${EdgeProtocol.name(voice)} no disponible en Edge", failure)
+                } finally {
+                    alternate = null
+                }
+            }
         }
 
         internal suspend fun probe(body: String): ByteArray {
@@ -105,7 +139,8 @@ internal object EdgeSpeech {
                 check(!cancelled)
                 consume()
             } finally {
-                cancel()
+                socket?.cancel()
+                packets.cancel()
             }
         }
 
