@@ -9,5 +9,9 @@ internal object CopySignals {
         pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.systemui") ||
         pkg.startsWith("com.android.controlcenter") || pkg.startsWith("com.google.android.systemui")
     fun panel(name: String?) = name != null && panels.any { name.contains(it, ignoreCase = true) }
+    fun clipOverlay(name: String?) = name != null && listOf("ClipboardOverlay", "ClipboardToast", "ClipboardListener")
+        .any { name.contains(it, ignoreCase = true) }
+    fun copyButton(label: String) = label in setOf("copiar publicación", "copiar texto de la publicación",
+        "copiar al portapapeles", "copy post", "copy to clipboard", "copy post text")
     fun notice(label: String) = word.containsMatchIn(label)
 }

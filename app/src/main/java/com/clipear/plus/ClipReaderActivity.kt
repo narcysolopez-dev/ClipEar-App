@@ -67,7 +67,7 @@ class ClipReaderActivity : Activity() {
         }
         if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 100)
         else {
-            if (manual || tapped) android.widget.Toast.makeText(this, "No se pudo leer el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
+            Playback.report("No se pudo leer el portapapeles")
             finishQuiet()
         }
     }
@@ -111,7 +111,14 @@ class ClipReaderActivity : Activity() {
                     val intent = Intent(context, ReaderService::class.java)
                         .setAction(ReaderService.ACTION_READ)
                         .putExtra(ReaderService.EXTRA_TEXT, cleaned)
-                    runCatching { context.startForegroundService(intent) != null }.getOrDefault(false)
+                    try {
+                        val started = context.startForegroundService(intent) != null
+                        if (started) Playback.update(3)
+                        started
+                    } catch (e: RuntimeException) {
+                        android.util.Log.w("ClipEar", "Inicio del lector: " + e.javaClass.simpleName)
+                        false
+                    }
                 }
             }
         }

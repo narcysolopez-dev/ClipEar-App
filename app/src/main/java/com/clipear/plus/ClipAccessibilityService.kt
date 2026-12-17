@@ -24,6 +24,7 @@ class ClipAccessibilityService : AccessibilityService() {
     private fun cancelPending() {
         pending?.let { handler.removeCallbacks(it) }
         pending = null
+        bubble.cancelFocusRequest()
         ClipReaderActivity.invalidate()
     }
     private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
@@ -58,6 +59,7 @@ class ClipAccessibilityService : AccessibilityService() {
         clipboard.removePrimaryClipChangedListener(clipListener)
         clipboard.addPrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, true)
+        Playback.onBubbleError = bubble::error
         Playback.listener = { bubble.playback(it) }
     }
 
@@ -65,6 +67,7 @@ class ClipAccessibilityService : AccessibilityService() {
         cancelPending()
         clipboard.removePrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, false)
+        Playback.onBubbleError = null
         Playback.listener = null
         bubble.hide()
         super.onDestroy()
@@ -85,8 +88,13 @@ class ClipAccessibilityService : AccessibilityService() {
             return
         }
         val system = CopySignals.system(pkg)
-        if (system && window) return
-        if (system && CopySignals.panel(e.className?.toString())) return
+        val className = e.className?.toString()
+        if (system && CopySignals.panel(className)) return
+        if (system && CopySignals.clipOverlay(className)) {
+            foregroundPkg?.let { copied(it) }
+            return
+        }
+        if (system && window && !e.text.any { COPY_NOTICE.matches(it.toString().trim().lowercase(Locale.ROOT)) }) return
         if (!system && isIme(pkg)) return
         val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
         if (!system && (window || click) && foregroundPkg != pkg) {
@@ -97,7 +105,7 @@ class ClipAccessibilityService : AccessibilityService() {
         }
         val fg = foregroundPkg ?: return
         if (!system && pkg != fg) return
-        if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !system) return
+
         val notice = (system && (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) ||
             e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
@@ -106,7 +114,7 @@ class ClipAccessibilityService : AccessibilityService() {
             if (s == null || s.length !in 4..200) return false
             val label = s.toString().trim().lowercase(Locale.ROOT).trimEnd('.', '!')
             return when {
-                click -> label in COPY_ACTIONS
+                click -> label in COPY_ACTIONS || CopySignals.copyButton(label)
                 notice -> CopySignals.notice(label)
                 else -> COPY_NOTICE.matches(label)
             }
@@ -122,9 +130,12 @@ class ClipAccessibilityService : AccessibilityService() {
             pending = null
             if (dismissed || fg != foregroundPkg || !allowed(fg)) return@Runnable
             bubble.show(fg)
-            val clip = runCatching { clipboard.primaryClip }.getOrNull()
-            if (clip != null && ClipReaderActivity.dispatch(this, clip, false)) return@Runnable
-            read(fg, false)
+            fun capture(): Boolean {
+                if (dismissed || fg != foregroundPkg || !allowed(fg)) return true
+                val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return false
+                return ClipReaderActivity.dispatch(this, clip, false)
+            }
+            if (!capture()) bubble.requestClipboard(::capture) { read(fg, false) }
         }
         pending = action
         handler.postDelayed(action, CopySignals.SETTLE_MS)
@@ -143,7 +154,7 @@ class ClipAccessibilityService : AccessibilityService() {
         try {
             startActivity(i)
         } catch (_: Exception) {
-            android.widget.Toast.makeText(this, "No se pudo abrir el lector.", android.widget.Toast.LENGTH_SHORT).show()
+            Playback.report("No se pudo abrir el lector")
         }
     }
 

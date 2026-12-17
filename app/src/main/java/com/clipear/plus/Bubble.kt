@@ -10,6 +10,12 @@ import android.widget.*
 
 /** Solo estado de reproducción, en el hilo principal. No conserva texto. */
 internal object Playback {
+    var onTestError: ((String) -> Unit)? = null
+    var onBubbleError: ((String) -> Unit)? = null
+    fun report(message: String) {
+        onTestError?.invoke(message)
+        onBubbleError?.invoke(message)
+    }
     var replace: ((String) -> Unit)? = null
     var stop: (() -> Unit)? = null
     var listener: ((Int) -> Unit)? = null
@@ -55,6 +61,23 @@ internal class Bubble(
         setOnClickListener { action() }
         panel.addView(this, dp(48), dp(48))
     }
+    private val errorLabel = TextView(service).apply {
+        visibility = View.GONE
+        maxWidth = dp(154)
+        textSize = 12f
+        setTextColor(0xFFFFB4AB.toInt())
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        panel.addView(this)
+    }
+    private val clearError = Runnable { errorLabel.visibility = View.GONE }
+    fun error(message: String) {
+        if (!shown || panel.visibility != View.VISIBLE) return
+        errorLabel.text = message
+        errorLabel.visibility = View.VISIBLE
+        panel.removeCallbacks(clearError)
+        panel.postDelayed(clearError, 5000)
+    }
+
     private val loading = ProgressBar(service, null, android.R.attr.progressBarStyleSmall).apply {
         contentDescription = "Preparando audio…"
         indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFCDBDFF.toInt())
@@ -144,7 +167,42 @@ internal class Bubble(
     }
 
     // Mantiene la ventana y su posición sin interceptar toques en otras apps.
+    private var capture: (() -> Unit)? = null
+    private val checkFocus = Runnable { completeFocusRequest() }
+    private fun completeFocusRequest() {
+        val callback = capture ?: return
+        val focused = panel.hasWindowFocus()
+        val handled = try { focused && tryClipboard?.invoke() == true } finally { cancelFocusRequest() }
+        if (!handled) callback()
+    }
+    private var tryClipboard: (() -> Boolean)? = null
+    fun cancelFocusRequest() {
+        if (capture == null) return
+        capture = null
+        tryClipboard = null
+        panel.removeCallbacks(checkFocus)
+        params.flags = LayoutParams.FLAG_NOT_FOCUSABLE
+        if (shown) runCatching { wm.updateViewLayout(panel, params) }
+            .onFailure { android.util.Log.w("ClipEar", "No se pudo restaurar el foco") }
+    }
+
+    fun requestClipboard(read: () -> Boolean, fallback: () -> Unit) {
+        cancelFocusRequest()
+        if (!shown || panel.visibility != View.VISIBLE) { fallback(); return }
+        capture = fallback
+        tryClipboard = read
+        params.flags = LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        try {
+            wm.updateViewLayout(panel, params)
+            panel.postDelayed(checkFocus, 100)
+        } catch (_: RuntimeException) {
+            cancelFocusRequest()
+            fallback()
+        }
+    }
+
     fun conceal() {
+        cancelFocusRequest()
         source = null
         panel.visibility = View.GONE
     }
@@ -154,6 +212,7 @@ internal class Bubble(
     }
 
     private fun render(state: Int) {
+        if (state != 0) errorLabel.visibility = View.GONE
         loading.visibility = if (state == 3) View.VISIBLE else View.GONE
         play.setImageResource(if (state == 1 || state == 3) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
         play.contentDescription = when (state) { 1, 3 -> "Pausar"; 2 -> "Reanudar"; else -> "Escuchar" }
@@ -161,6 +220,7 @@ internal class Bubble(
     }
 
     fun hide() {
+        cancelFocusRequest()
         source = null
         if (shown) runCatching { wm.removeViewImmediate(panel) }
         shown = false

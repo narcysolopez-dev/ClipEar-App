@@ -107,6 +107,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        val test = findViewById<Button>(R.id.btn_test)
+        Playback.onTestError = { reason ->
+            test.text = reason
+            test.postDelayed({ if (!isDestroyed && test.text.toString() == reason) test.setText(R.string.test_voice) }, 6000)
+        }
         loadApps()
         if (!starting) {
             if (ready && tts?.defaultEngine == engine) populate()
@@ -270,11 +275,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onPause() {
+        Playback.onTestError = null
         syncVoice()
         super.onPause()
     }
 
     private fun testVoice() {
+        findViewById<Button>(R.id.btn_test).setText(R.string.test_voice)
         syncVoice()
         startForegroundService(Intent(this, ReaderService::class.java)
             .setAction(ReaderService.ACTION_READ)

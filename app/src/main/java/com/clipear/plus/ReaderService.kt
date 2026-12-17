@@ -45,7 +45,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             else -> {
                 startFg()
                 val text = cleanSpeechLines(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
-                if (text.isBlank()) finishNow() else load(text)
+                if (text.isBlank()) finishNow() else startReading(text)
             }
         }
         return START_NOT_STICKY
@@ -79,9 +79,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         track = null
     }
 
-    private fun load(text: String) {
+    private fun startReading(text: String) {
         cancelAudio()
-        Playback.replace = ::load
+        Playback.replace = ::startReading
         Playback.stop = ::finishNow
         tts?.stop()
         val engine = Prefs.engine(this)
@@ -109,8 +109,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
-    private fun CoroutineScope.requestPart(position: Int): Channel<ByteArray> {
-        val pipe = Channel<ByteArray>(8)
+    private fun CoroutineScope.requestPart(position: Int): Channel<PcmBlock> {
+        val pipe = Channel<PcmBlock>(8)
         val task = if (gemini) null else EdgeSpeech.Call().also { requests.add(it) }
         val ai = if (gemini) GeminiStream().also { aiRequests.add(it) } else null
         val text = chunks[position]
@@ -119,7 +119,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             try {
                 withContext(Dispatchers.IO) {
                     if (ai != null) ai.stream(applicationContext, text, voice) { pipe.send(it) }
-                    else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(it) }
+                    else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(PcmBlock(it)) }
                 }
                 pipe.close()
             } catch (e: Exception) {
@@ -136,7 +136,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         streamJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 var pipe = requestPart(0)
-                val rate = 24000
+                var initial: PcmBlock? = pipe.receive()
+                val rate = requireNotNull(initial).rate
                 val mono = AudioFormat.CHANNEL_OUT_MONO
                 val pcm = AudioFormat.ENCODING_PCM_16BIT
                 val audio = AudioTrack.Builder()
@@ -151,10 +152,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 var frames = 0L
                 for (position in chunks.indices) {
                     index = position
-                    var next: Channel<ByteArray>? = null
+                    var next: Channel<PcmBlock>? = null
                     var first = true
                     while (true) {
                         // Si la cola se vacía, mantener la misma sesión hasta recibir más PCM.
+                        val block = initial ?: run {
                         val readyBytes = pipe.tryReceive()
                         val packet = if (readyBytes.isSuccess || readyBytes.isClosed) readyBytes else {
                             val waiting = launch {
@@ -167,7 +169,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                             try { pipe.receiveCatching() } finally { waiting.cancel() }
                         }
                         packet.exceptionOrNull()?.let { throw it }
-                        val bytes = packet.getOrNull() ?: break
+                        packet.getOrNull()
+                        } ?: break
+                        initial = null
+                        check(block.rate == rate)
+                        val bytes = block.bytes
                         var offset = 0
                         while (offset < bytes.size) {
                             ensureActive()
@@ -203,7 +209,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 ensureActive()
                 endWithError(when (e) {
                     is GeminiStream.Failure -> e.reason
-                    is java.io.IOException -> if (gemini) "Error de conexión con Gemini" else e.message ?: "Error de conexión"
+                    is java.io.IOException -> if (gemini) "Error de conexión con Gemini (${e.javaClass.simpleName})" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
                     else -> if (gemini) "Audio de Gemini no disponible" else "Audio de Edge no disponible"
                 })
@@ -225,8 +231,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun endWithError(reason: String) {
-        android.util.Log.w("ClipEar", reason)
+        android.util.Log.e(if (gemini) "ClipEarGemini" else "ClipEar", reason)
         finishNow()
+        Playback.report(reason)
     }
 
     private fun local() {
