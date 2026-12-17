@@ -59,7 +59,6 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var preparing = false
     private var gemini = false
     private val aiRequests = mutableSetOf<GeminiStream>()
-    private var deadline: Job? = null
     private fun voiceLabel() = if (gemini) "Gemini · $choice" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
@@ -67,8 +66,6 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         online = false
         preparing = false
         streamJob?.cancel()
-        deadline?.cancel()
-        deadline = null
         gemini = false
         aiRequests.toList().forEach { it.cancel() }
         aiRequests.clear()
@@ -102,13 +99,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             Prefs.EDGE -> playStream()
             Prefs.GEMINI -> {
                 if (Prefs.cipher(this) == null) {
-                    fallback("Falta la clave de AI Studio")
+                    endWithError("Falta la clave de AI Studio")
                     return
-                }
-                val wait = if (Prefs.fastBackup(this)) 800L else 10000L
-                deadline = scope.launch {
-                    delay(wait)
-                    if (gemini && preparing && !paused) fallback("Gemini tardó demasiado")
                 }
                 playStream()
             }
@@ -161,7 +153,21 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                     index = position
                     var next: Channel<ByteArray>? = null
                     var first = true
-                    for (bytes in pipe) {
+                    while (true) {
+                        // Si la cola se vacía, mantener la misma sesión hasta recibir más PCM.
+                        val readyBytes = pipe.tryReceive()
+                        val packet = if (readyBytes.isSuccess || readyBytes.isClosed) readyBytes else {
+                            val waiting = launch {
+                                while (paused || audio.playbackHeadPosition.toLong() < frames) delay(25)
+                                if (!preparing) {
+                                    preparing = true
+                                    updateNotification()
+                                }
+                            }
+                            try { pipe.receiveCatching() } finally { waiting.cancel() }
+                        }
+                        packet.exceptionOrNull()?.let { throw it }
+                        val bytes = packet.getOrNull() ?: break
                         var offset = 0
                         while (offset < bytes.size) {
                             ensureActive()
@@ -171,20 +177,17 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                             if (written == 0) { delay(8); continue }
                             offset += written
                             frames += written / 2
+                            if (preparing) {
+                                if (audio.playState != AudioTrack.PLAYSTATE_PLAYING) audio.play()
+                                preparing = false
+                                if (gemini && position == 0 && first) runCatching {
+                                    audio.playbackParams = android.media.PlaybackParams()
+                                        .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
+                                }
+                                updateNotification()
+                            }
                             if (first) {
                                 first = false
-                                if (preparing) {
-                                    audio.play()
-                                    deadline?.cancel()
-                                    preparing = false
-                                    if (gemini) runCatching {
-                                        audio.playbackParams = android.media.PlaybackParams()
-                                            .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
-                                    }
-                                    android.widget.Toast.makeText(this@ReaderService,
-                                        voiceLabel(), android.widget.Toast.LENGTH_SHORT).show()
-                                    updateNotification()
-                                }
                                 if (position < chunks.lastIndex) next = requestPart(position + 1)
                             }
                         }
@@ -198,7 +201,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                fallback(when (e) {
+                endWithError(when (e) {
                     is GeminiStream.Failure -> e.reason
                     is java.io.IOException -> if (gemini) "Error de conexión con Gemini" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
@@ -221,11 +224,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun fallback(reason: String) {
-        cancelAudio()
-        updateNotification()
-        android.widget.Toast.makeText(this, "Usando voz offline ($reason)", android.widget.Toast.LENGTH_SHORT).show()
-        local()
+    private fun endWithError(reason: String) {
+        android.util.Log.w("ClipEar", reason)
+        finishNow()
     }
 
     private fun local() {
@@ -315,7 +316,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 try {
                     if (paused) track?.pause() else track?.play()
                 } catch (_: Exception) {
-                    fallback("Error de reproducción")
+                    endWithError("Error de reproducción")
+                    return
                 }
             }
         } else if (ready) {
@@ -326,7 +328,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun showError() {
-        android.widget.Toast.makeText(this, "No se pudo leer. Revisa el motor y los datos de voz.", android.widget.Toast.LENGTH_LONG).show()
+        android.util.Log.w("ClipEar", "No se pudo iniciar la síntesis local")
     }
 
     private fun finishNow() {
@@ -458,5 +460,5 @@ internal fun TextToSpeech.configureVoice(context: Context) {
     if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS) return
     for (v in list) if (setVoice(v) == TextToSpeech.SUCCESS) return
     if (setLanguage(Locale("es", "US")) < 0)
-        android.widget.Toast.makeText(context, "Instala una voz en español de EE. UU. en Android.", android.widget.Toast.LENGTH_LONG).show()
+        android.util.Log.w("ClipEar", "Faltan datos de voz es-US")
 }

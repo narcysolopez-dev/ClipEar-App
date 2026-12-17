@@ -177,7 +177,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 engine = tts?.defaultEngine
                 populate()
             } else {
-                Toast.makeText(this, "Revisa el motor de síntesis de voz en Ajustes y pulsa Probar voz.", Toast.LENGTH_LONG).show()
+                findViewById<TextView>(R.id.local_label).text = "Revisa el motor de voz del sistema en Ajustes."
             }
         }
     }
@@ -245,10 +245,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         choices(findViewById(R.id.gemini_voice), GeminiProtocol.labels,
             GeminiProtocol.voices.indexOf(Prefs.geminiVoice(this))) {
             Prefs.setGeminiVoice(this, GeminiProtocol.voices[it])
-        }
-        findViewById<Switch>(R.id.fast_backup).apply {
-            isChecked = Prefs.fastBackup(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "fast_backup", on) }
         }
     }
 

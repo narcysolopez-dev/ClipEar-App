@@ -45,7 +45,7 @@ class ClipReaderActivity : Activity() {
 
     private fun scheduleRead() {
         done = true
-        handler.postDelayed({ readAndSpeak() }, if (manual) 0L else 120L)
+        handler.post { readAndSpeak() }
     }
 
     private fun readAndSpeak() {
@@ -57,7 +57,7 @@ class ClipReaderActivity : Activity() {
         }
         val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
         val tapped = intent.getBooleanExtra("tapped", false)
-        if (!manual && (intent.getLongExtra("request", -1L) != generation)) {
+        if (!manual && intent.getLongExtra("request", -1L) != generation) {
             finishQuiet()
             return
         }
@@ -101,6 +101,7 @@ class ClipReaderActivity : Activity() {
             val stamp = clip.description.timestamp
             if (!explicit && stamp > 0 && System.currentTimeMillis() - stamp !in 0L..3500L) return false
             val raw = clip.getItemAt(0).text?.toString() ?: return false
+            if (raw.isBlank()) return false
             return recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
                 val replace = Playback.replace
                 if (replace != null) {

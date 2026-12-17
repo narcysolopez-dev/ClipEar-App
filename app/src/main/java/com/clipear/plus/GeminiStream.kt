@@ -14,7 +14,7 @@ internal class GeminiStream {
     class Failure(val reason: String) : IOException(reason)
     private companion object {
         val http = OkHttpClient.Builder().followRedirects(false)
-            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
     }
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false

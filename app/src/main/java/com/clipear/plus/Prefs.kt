@@ -101,7 +101,6 @@ object Prefs {
     fun setEngine(c: Context, id: Int) = sp(c).edit().putInt("engine", id).apply()
     fun cipher(c: Context) = sp(c).getString("studio_key", null)
     fun saveCipher(c: Context, value: String?) = sp(c).edit().putString("studio_key", value).apply()
-    fun fastBackup(c: Context) = sp(c).getBoolean("fast_backup", false)
     fun geminiVoice(c: Context) = sp(c).getString("studio_voice", null)
         ?.takeIf { it in GeminiProtocol.voices } ?: GeminiProtocol.voices.first()
     fun setGeminiVoice(c: Context, voice: String) = sp(c).edit().putString("studio_voice", voice).apply()
