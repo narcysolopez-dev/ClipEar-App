@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.SharedPreferences
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import java.util.Locale
@@ -18,33 +17,26 @@ class ClipAccessibilityService : AccessibilityService() {
 
     private var foregroundPkg: String? = null
     private var imePkgs: Set<String>? = null
-    private var lastTrigger = 0L
 
     private var dismissed = false
-    private var lastStamp = 0L
     private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         val fg = foregroundPkg ?: return@OnPrimaryClipChangedListener
         if (!allowed(fg)) return@OnPrimaryClipChangedListener
-        val clip = runCatching { clipboard.primaryClip }.getOrNull()
-        if (clip != null) {
-            if (clip.itemCount == 0 || clip.getItemAt(0).text.isNullOrBlank() ||
-                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true)
-                return@OnPrimaryClipChangedListener
-        }
-        copied(fg, clip?.description?.timestamp ?: 0L)
+        copied(fg, false)
     }
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "enabled" || key == "apps") {
             if (!Prefs.isEnabled(this)) {
                 dismissed = false
+                ClipReaderActivity.invalidate()
                 bubble.hide()
                 Playback.stop?.invoke()
             } else refreshBubble()
         }
     }
 
-    internal fun dismissBubble() { dismissed = true }
+    internal fun dismissBubble() { dismissed = true; ClipReaderActivity.invalidate() }
 
     private fun refreshBubble() {
         val pkg = foregroundPkg
@@ -89,7 +81,6 @@ class ClipAccessibilityService : AccessibilityService() {
         if (!system && (window || click) && foregroundPkg != pkg) {
             foregroundPkg = pkg
             dismissed = false
-            lastTrigger = 0L
             refreshBubble()
         }
         val fg = foregroundPkg ?: return
@@ -109,21 +100,19 @@ class ClipAccessibilityService : AccessibilityService() {
             }
         }
         if (!matches(e.contentDescription) && e.text.none { matches(it) }) return
-        copied(fg, 0L)
+        copied(fg, click)
     }
 
-    private fun copied(fg: String, stamp: Long) {
-        if (fg != foregroundPkg || !allowed(fg)) return
-        val now = SystemClock.elapsedRealtime()
-        if (stamp != 0L && stamp == lastStamp) return
-        val duplicate = now - lastTrigger < 650 && lastTrigger != 0L
-        if (stamp != 0L) lastStamp = stamp
-        if (duplicate) return
-        lastTrigger = now
-        dismissed = false
-        Playback.stop?.invoke()
+    private fun copied(fg: String, click: Boolean) {
+        if (dismissed || fg != foregroundPkg || !allowed(fg)) return
         bubble.show(fg)
-        if (Prefs.auto(this)) read(fg, false)
+        if (!Prefs.auto(this)) return
+        // Un clic puede preceder a la escritura. Esperar el foco evita leer la copia anterior.
+        if (!click) {
+            val clip = runCatching { clipboard.primaryClip }.getOrNull()
+            if (clip != null && ClipReaderActivity.dispatch(this, clip, false)) return
+        }
+        read(fg, false)
     }
 
     private fun read(fg: String, tapped: Boolean) {
@@ -134,6 +123,7 @@ class ClipAccessibilityService : AccessibilityService() {
                 Intent.FLAG_ACTIVITY_NO_HISTORY or
                 Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
         )
+        i.putExtra("request", ClipReaderActivity.nextRequest())
         i.putExtra("source", fg).putExtra("tapped", tapped)
         try {
             startActivity(i)

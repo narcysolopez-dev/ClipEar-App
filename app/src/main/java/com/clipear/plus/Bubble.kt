@@ -10,6 +10,7 @@ import android.widget.*
 
 /** Solo estado de reproducción, en el hilo principal. No conserva texto. */
 internal object Playback {
+    var replace: ((String) -> Unit)? = null
     var stop: (() -> Unit)? = null
     var listener: ((Int) -> Unit)? = null
     var state = 0

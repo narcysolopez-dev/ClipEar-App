@@ -79,7 +79,7 @@ object Prefs {
         sp(c).edit().putStringSet(K_APPS, selected).putBoolean("catalog_v12", true).apply()
     }
 
-    fun auto(c: Context) = sp(c).getBoolean("auto", false)
+    fun auto(c: Context) = sp(c).getBoolean("auto", true)
     fun observe(c: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener, start: Boolean) {
         if (start) sp(c).registerOnSharedPreferenceChangeListener(listener)
         else sp(c).unregisterOnSharedPreferenceChangeListener(listener)
@@ -92,8 +92,12 @@ object Prefs {
         }
         return prefs.getBoolean("edge_online", true)
     }
-    fun edgeVoice(c: Context) = sp(c).getString("edge_voice", null)
-        ?.takeIf { it in EdgeProtocol.voices } ?: EdgeProtocol.voices.first()
+    fun edgeVoice(c: Context): String {
+        val saved = sp(c).getString("edge_voice", null)
+        val voice = EdgeProtocol.validVoice(saved)
+        if (saved != voice) setEdgeVoice(c, voice)
+        return voice
+    }
     fun setEdgeVoice(c: Context, value: String) = sp(c).edit().putString("edge_voice", value).apply()
     fun voice(c: Context): String = sp(c).getString(K_VOICE, "") ?: ""
     fun setVoice(c: Context, name: String) = sp(c).edit().putString(K_VOICE, name).apply()

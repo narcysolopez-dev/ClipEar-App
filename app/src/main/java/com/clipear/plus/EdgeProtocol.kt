@@ -4,26 +4,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal object EdgeProtocol {
-    val voices = listOf(
-        "es-US-AlonsoNeural",
-        "es-AR-TomasNeural",
-        "es-MX-JorgeNeural",
-        "es-MX-GerardoNeural",
-        "es-MX-LibertoNeural",
-        "es-MX-LucianoNeural",
-        "es-MX-PelayoNeural",
-        "es-MX-YagoNeural"
-    )
-    val labels = listOf(
-        "Alonso · Español (EE. UU.)",
-        "Tomás · Español (Argentina)",
-        "Jorge · Español (México)",
-        "Gerardo · Español (México)",
-        "Liberto · Español (México)",
-        "Luciano · Español (México)",
-        "Pelayo · Español (México)",
-        "Yago · Español (México)"
-    )
+    val voices = listOf("es-US-AlonsoNeural", "es-MX-JorgeNeural", "es-AR-TomasNeural")
+    val labels = listOf("Alonso · Español (EE. UU.)", "Jorge · Español (México)", "Tomás · Español (Argentina)")
+
+    fun validVoice(saved: String?) = saved?.takeIf { it in voices } ?: voices.first()
 
     fun name(voice: String) = labels[voices.indexOf(voice)].substringBefore(" ·")
 

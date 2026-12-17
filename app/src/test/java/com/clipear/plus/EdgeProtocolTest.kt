@@ -4,19 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EdgeProtocolTest {
-    @Test fun eightVoicesAndProsody() {
-        assertEquals(listOf(
-        "es-US-AlonsoNeural",
-        "es-AR-TomasNeural",
-        "es-MX-JorgeNeural",
-        "es-MX-GerardoNeural",
-        "es-MX-LibertoNeural",
-        "es-MX-LucianoNeural",
-        "es-MX-PelayoNeural",
-        "es-MX-YagoNeural"
-    ), EdgeProtocol.voices)
-        assertEquals(8, EdgeProtocol.labels.distinct().size)
+    @Test fun threeVoicesAndProsody() {
+        assertEquals(listOf("es-US-AlonsoNeural", "es-MX-JorgeNeural", "es-AR-TomasNeural"), EdgeProtocol.voices)
+        assertEquals(3, EdgeProtocol.labels.distinct().size)
+        assertEquals("es-US-AlonsoNeural", EdgeProtocol.validVoice(null))
+        assertEquals("es-US-AlonsoNeural", EdgeProtocol.validVoice("es-MX-RemovedNeural"))
         for (voice in EdgeProtocol.voices) {
+            assertEquals(voice, EdgeProtocol.validVoice(voice))
             val xml = EdgeProtocol.ssml("a & <b>", voice, 1.25f, 0.8f)
             assertTrue(xml.contains("rate='+25%'"))
             assertTrue(xml.contains("pitch='-20Hz'"))

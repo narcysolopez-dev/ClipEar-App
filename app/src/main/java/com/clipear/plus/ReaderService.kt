@@ -62,9 +62,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private fun cancelAudio() {
         online = false
         preparing = false
+        streamJob?.cancel()
         requests.toList().forEach { it.cancel() }
         requests.clear()
-        streamJob?.cancel()
         streamJob = null
         track?.let { audio ->
             runCatching { audio.pause(); audio.flush() }
@@ -75,6 +75,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private fun load(text: String) {
         cancelAudio()
+        Playback.replace = ::load
         Playback.stop = ::finishNow
         tts?.stop()
         online = Prefs.online(this)
@@ -164,6 +165,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 fallback(when (e) {
                     is java.io.IOException -> e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
@@ -304,6 +306,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        Playback.replace = null
         Playback.stop = null
         Playback.update(0)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -317,6 +320,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        Playback.replace = null
         Playback.stop = null
         Playback.update(0)
         super.onDestroy()

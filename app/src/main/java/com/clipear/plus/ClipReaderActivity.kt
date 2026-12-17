@@ -1,7 +1,9 @@
 package com.clipear.plus
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.SystemClock
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -25,9 +27,23 @@ class ClipReaderActivity : Activity() {
         handler.postDelayed({ finishQuiet() }, 1200)
     }
 
+    override fun onNewIntent(newIntent: Intent) {
+        super.onNewIntent(newIntent)
+        setIntent(newIntent)
+        handler.removeCallbacksAndMessages(null)
+        attempts = 0
+        done = false
+        handler.postDelayed({ finishQuiet() }, 1200)
+        if (hasWindowFocus()) scheduleRead()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || done) return
+        scheduleRead()
+    }
+
+    private fun scheduleRead() {
         done = true
         handler.postDelayed({ readAndSpeak() }, if (manual) 0L else 120L)
     }
@@ -40,33 +56,20 @@ class ClipReaderActivity : Activity() {
             return
         }
         val clip = try { cm.primaryClip } catch (_: SecurityException) { null }
-        val stamp = clip?.description?.timestamp ?: 0L
         val tapped = intent.getBooleanExtra("tapped", false)
-        val sensitive = clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
-        if (sensitive && !manual) {
-            if (tapped) android.widget.Toast.makeText(this, "Contenido protegido.", android.widget.Toast.LENGTH_SHORT).show()
+        if (!manual && (intent.getLongExtra("request", -1L) != generation || (!tapped && !Prefs.auto(this)))) {
             finishQuiet()
             return
         }
-        if (text.isNullOrEmpty() || (!manual && !tapped && System.currentTimeMillis() - stamp !in 0L..3500L)) {
-            if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 130)
-            else {
-                if (manual || tapped) android.widget.Toast.makeText(this, "No hay texto en el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
-                finishQuiet()
-            }
+        if (clip != null && dispatch(this, clip, manual || tapped, manual)) {
+            finishQuiet()
             return
         }
-        if (!manual && !tapped && stamp == lastStamp) { finishQuiet(); return }
-        val i = Intent(this, ReaderService::class.java)
-            .setAction(ReaderService.ACTION_READ)
-            .putExtra(ReaderService.EXTRA_TEXT, text)
-        try {
-            if (startForegroundService(i) != null) lastStamp = stamp
-        } catch (_: Exception) {
-            android.widget.Toast.makeText(this, "No se pudo iniciar la lectura.", android.widget.Toast.LENGTH_SHORT).show()
+        if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 100)
+        else {
+            if (manual || tapped) android.widget.Toast.makeText(this, "No se pudo leer el portapapeles.", android.widget.Toast.LENGTH_SHORT).show()
+            finishQuiet()
         }
-        finishQuiet()
     }
 
     private fun finishQuiet() {
@@ -82,7 +85,34 @@ class ClipReaderActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object {
-        var lastStamp = 0L
+    companion object {
+        private val recent = RecentCopy()
+        private var generation = 0L
+        fun nextRequest() = ++generation
+        fun invalidate() { generation++ }
+
+        // El servicio y la actividad pasan por la misma comparación en el hilo principal.
+        fun dispatch(context: Context, clip: ClipData, explicit: Boolean, manual: Boolean = false): Boolean {
+            if (clip.itemCount == 0) return false
+            if (!manual && clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
+                if (explicit) android.widget.Toast.makeText(context, "Contenido protegido.", android.widget.Toast.LENGTH_SHORT).show()
+                return true
+            }
+            val stamp = clip.description.timestamp
+            if (!explicit && stamp > 0 && System.currentTimeMillis() - stamp !in 0L..3500L) return false
+            val raw = clip.getItemAt(0).text?.toString() ?: return false
+            return recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
+                val replace = Playback.replace
+                if (replace != null) {
+                    replace(cleaned)
+                    true
+                } else {
+                    val intent = Intent(context, ReaderService::class.java)
+                        .setAction(ReaderService.ACTION_READ)
+                        .putExtra(ReaderService.EXTRA_TEXT, cleaned)
+                    runCatching { context.startForegroundService(intent) != null }.getOrDefault(false)
+                }
+            }
+        }
     }
 }
