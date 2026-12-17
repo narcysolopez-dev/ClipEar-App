@@ -28,7 +28,7 @@ internal class Bubble(
     private val wm = service.getSystemService(WindowManager::class.java)
     private fun dp(n: Int) = (n * service.resources.displayMetrics.density).toInt()
     private val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-        LayoutParams.TYPE_APPLICATION_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE,
+        LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE,
         PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.END
         x = dp(8)
@@ -45,9 +45,7 @@ internal class Bubble(
         setPadding(dp(6), dp(6), dp(6), dp(6))
     }
     private var source: String? = null
-    private var pinned = false
     private var shown = false
-    private val timeout = Runnable { hide() }
     private fun button(icon: Int, label: String, action: () -> Unit) = ImageButton(service).apply {
         setImageResource(icon)
         setColorFilter(-1)
@@ -69,6 +67,7 @@ internal class Bubble(
         Playback.stop?.invoke()
     }
     private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar y detener") {
+        service.dismissBubble()
         Playback.stop?.invoke()
         hide()
     }
@@ -96,7 +95,6 @@ internal class Bubble(
         val drag = View.OnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    panel.removeCallbacks(timeout)
                     x = event.rawX
                     y = event.rawY
                     left = params.x
@@ -111,14 +109,12 @@ internal class Bubble(
                         val screen = service.resources.displayMetrics
                         params.x = (left - dx).coerceIn(0, maxOf(0, screen.widthPixels - panel.width))
                         params.y = (top + dy).coerceIn(0, maxOf(0, screen.heightPixels - panel.height))
-                        runCatching { wm.updateViewLayout(panel, params) }.onFailure { hide() }
+                        runCatching { wm.updateViewLayout(panel, params) }.onFailure { Toast.makeText(service, "No se pudo actualizar la burbuja.", Toast.LENGTH_SHORT).show() }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) v.performClick()
-                    schedule()
                 }
-                MotionEvent.ACTION_CANCEL -> schedule()
             }
             true
         }
@@ -127,31 +123,33 @@ internal class Bubble(
 
     private fun command(action: String) {
         runCatching { service.startService(Intent(service, ReaderService::class.java).setAction(action)) }
-            .onFailure { hide() }
+            .onFailure { Toast.makeText(service, "No se pudo cambiar la reproducción.", Toast.LENGTH_SHORT).show() }
     }
 
-    fun show(pkg: String, keep: Boolean) {
-        if (!Settings.canDrawOverlays(service)) { hide(); return }
+    fun show(pkg: String) {
         source = pkg
-        pinned = keep
         render(Playback.state)
-        if (!shown) {
+        panel.visibility = View.VISIBLE
+        if (shown) return
+        params.type = LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        params.token = null
+        shown = runCatching { wm.addView(panel, params) }.isSuccess
+        if (!shown && Settings.canDrawOverlays(service)) {
+            params.type = LayoutParams.TYPE_APPLICATION_OVERLAY
+            params.token = null
             shown = runCatching { wm.addView(panel, params) }.isSuccess
-            if (!shown) Toast.makeText(service, "Revisa el permiso de ventanas flotantes.", Toast.LENGTH_SHORT).show()
         }
-        schedule()
+        if (!shown) Toast.makeText(service, "Revisa el permiso de ventanas flotantes.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun schedule() {
-        panel.removeCallbacks(timeout)
-        if (shown && !pinned && Playback.state == 0) panel.postDelayed(timeout, 10000)
+    // Mantiene la ventana y su posición sin interceptar toques en otras apps.
+    fun conceal() {
+        source = null
+        panel.visibility = View.GONE
     }
 
     fun playback(state: Int) {
-        if (!shown) return
-        if (state == 0 && !pinned) { hide(); return }
-        render(state)
-        schedule()
+        if (shown) render(state)
     }
 
     private fun render(state: Int) {
@@ -162,7 +160,6 @@ internal class Bubble(
     }
 
     fun hide() {
-        panel.removeCallbacks(timeout)
         source = null
         if (shown) runCatching { wm.removeViewImmediate(panel) }
         shown = false

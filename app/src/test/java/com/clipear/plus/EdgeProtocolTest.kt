@@ -4,8 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EdgeProtocolTest {
-    @Test fun threeVoicesAndProsody() {
-        assertEquals(listOf("es-US-AlonsoNeural","es-MX-JorgeNeural","es-AR-TomasNeural"), EdgeProtocol.voices)
+    @Test fun eightVoicesAndProsody() {
+        assertEquals(listOf(
+        "es-US-AlonsoNeural",
+        "es-AR-TomasNeural",
+        "es-MX-JorgeNeural",
+        "es-MX-GerardoNeural",
+        "es-MX-LibertoNeural",
+        "es-MX-LucianoNeural",
+        "es-MX-PelayoNeural",
+        "es-MX-YagoNeural"
+    ), EdgeProtocol.voices)
+        assertEquals(8, EdgeProtocol.labels.distinct().size)
         for (voice in EdgeProtocol.voices) {
             val xml = EdgeProtocol.ssml("a & <b>", voice, 1.25f, 0.8f)
             assertTrue(xml.contains("rate='+25%'"))
@@ -29,7 +39,7 @@ class EdgeProtocolTest {
             println("Edge probe $voice: ${bytes.size} bytes, $count frames, hash ${bytes.contentHashCode()}")
             if (count > 0) hashes.add(bytes.contentHashCode())
         }
-        org.junit.Assume.assumeTrue("Servicio no disponible para todas las voces", hashes.size == 3)
+        org.junit.Assume.assumeTrue("Servicio no disponible para todas las voces", hashes.size == EdgeProtocol.voices.size)
     }
 
     @Test fun splitPackets() {

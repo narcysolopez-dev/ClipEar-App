@@ -73,9 +73,7 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:text="Leer automáticamente al detectar una copia" />
 
-        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/pinned"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="48dp" android:text="Mantener la burbuja en apps permitidas" />
+
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

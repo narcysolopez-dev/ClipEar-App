@@ -71,10 +71,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isChecked = Prefs.auto(this@MainActivity)
             setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "auto", on) }
         }
-        findViewById<Switch>(R.id.pinned).apply {
-            isChecked = Prefs.pinned(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "pinned", on) }
-        }
         spinner = findViewById(R.id.spinner_voice)
         setupEngines()
         seekSpeed = findViewById(R.id.seek_speed)
@@ -137,9 +133,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // ---- Permisos ----
 
     private fun refreshStatus() {
-        findViewById<Button>(R.id.btn_overlay).text = if (Settings.canDrawOverlays(this))
-            "Burbuja flotante · Activada ✓" else "Burbuja flotante · Activar"
         val a11y = isAccessibilityOn()
+        findViewById<Button>(R.id.btn_overlay).text = if (a11y || Settings.canDrawOverlays(this))
+            "Burbuja flotante · Activada ✓" else "Burbuja flotante · Activar"
         btnA11y.setText(if (a11y) R.string.a11y_on else R.string.a11y_off)
         val notif = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

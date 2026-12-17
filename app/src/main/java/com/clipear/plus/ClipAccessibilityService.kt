@@ -1,6 +1,8 @@
 package com.clipear.plus
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipboardManager
+import android.content.SharedPreferences
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -18,14 +20,51 @@ class ClipAccessibilityService : AccessibilityService() {
     private var imePkgs: Set<String>? = null
     private var lastTrigger = 0L
 
+    private var dismissed = false
+    private var lastStamp = 0L
+    private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        val fg = foregroundPkg ?: return@OnPrimaryClipChangedListener
+        if (!allowed(fg)) return@OnPrimaryClipChangedListener
+        val clip = runCatching { clipboard.primaryClip }.getOrNull()
+        if (clip != null) {
+            if (clip.itemCount == 0 || clip.getItemAt(0).text.isNullOrBlank() ||
+                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true)
+                return@OnPrimaryClipChangedListener
+        }
+        copied(fg, clip?.description?.timestamp ?: 0L)
+    }
+    private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "enabled" || key == "apps") {
+            if (!Prefs.isEnabled(this)) {
+                dismissed = false
+                bubble.hide()
+                Playback.stop?.invoke()
+            } else refreshBubble()
+        }
+    }
+
+    internal fun dismissBubble() { dismissed = true }
+
+    private fun refreshBubble() {
+        val pkg = foregroundPkg
+        if (pkg != null && allowed(pkg) && !dismissed) bubble.show(pkg)
+        else bubble.conceal()
+    }
+
     private val bubble by lazy { Bubble(this, ::read) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        clipboard.removePrimaryClipChangedListener(clipListener)
+        clipboard.addPrimaryClipChangedListener(clipListener)
+        Prefs.observe(this, settings, true)
         Playback.listener = { bubble.playback(it) }
     }
 
     override fun onDestroy() {
+        clipboard.removePrimaryClipChangedListener(clipListener)
+        Prefs.observe(this, settings, false)
         Playback.listener = null
         bubble.hide()
         super.onDestroy()
@@ -38,9 +77,9 @@ class ClipAccessibilityService : AccessibilityService() {
         val pkg = e.packageName?.toString() ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (pkg == packageName) {
-            if (window && e.className?.toString() == MainActivity::class.java.name) {
+            if (window && e.className?.toString() in setOf(MainActivity::class.java.name, AllowedAppsActivity::class.java.name)) {
                 foregroundPkg = null
-                bubble.hide()
+                bubble.conceal()
             }
             return
         }
@@ -49,12 +88,16 @@ class ClipAccessibilityService : AccessibilityService() {
         val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
         if (!system && (window || click) && foregroundPkg != pkg) {
             foregroundPkg = pkg
-            bubble.hide()
-            if (allowed(pkg) && Prefs.pinned(this)) bubble.show(pkg, true)
+            dismissed = false
+            lastTrigger = 0L
+            refreshBubble()
         }
         val fg = foregroundPkg ?: return
         if (!system && pkg != fg) return
-        val notice = e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !system) return
+        val notice = (system && (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) ||
+            e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
             e.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT
         fun matches(s: CharSequence?): Boolean {
             if (s == null || s.length !in 4..200) return false
@@ -66,12 +109,20 @@ class ClipAccessibilityService : AccessibilityService() {
             }
         }
         if (!matches(e.contentDescription) && e.text.none { matches(it) }) return
-        if (!allowed(fg)) return
+        copied(fg, 0L)
+    }
+
+    private fun copied(fg: String, stamp: Long) {
+        if (fg != foregroundPkg || !allowed(fg)) return
         val now = SystemClock.elapsedRealtime()
-        if (lastTrigger != 0L && now - lastTrigger < 650) return
+        if (stamp != 0L && stamp == lastStamp) return
+        val duplicate = now - lastTrigger < 650 && lastTrigger != 0L
+        if (stamp != 0L) lastStamp = stamp
+        if (duplicate) return
         lastTrigger = now
+        dismissed = false
         Playback.stop?.invoke()
-        bubble.show(fg, Prefs.pinned(this))
+        bubble.show(fg)
         if (Prefs.auto(this)) read(fg, false)
     }
 
@@ -101,7 +152,7 @@ class ClipAccessibilityService : AccessibilityService() {
         return s.contains(pkg)
     }
 
-    override fun onInterrupt() { bubble.hide() }
+    override fun onInterrupt() {}
 
     private companion object {
         val COPY_WORD = Regex("""\b(copiad[oa]s?|portapapeles|copied|clipboard)\b""")

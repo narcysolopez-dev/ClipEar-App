@@ -80,7 +80,10 @@ object Prefs {
     }
 
     fun auto(c: Context) = sp(c).getBoolean("auto", false)
-    fun pinned(c: Context) = sp(c).getBoolean("pinned", false)
+    fun observe(c: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener, start: Boolean) {
+        if (start) sp(c).registerOnSharedPreferenceChangeListener(listener)
+        else sp(c).unregisterOnSharedPreferenceChangeListener(listener)
+    }
     fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
     fun online(c: Context): Boolean {
         val prefs = sp(c)
