@@ -47,6 +47,28 @@ internal object EdgeSpeech {
         suspend fun stream(c: Context, text: String, voice: String, emit: suspend (ByteArray) -> Unit) {
             check(!cancelled && Prefs.online(c))
             val body = EdgeProtocol.ssml(text, voice, Prefs.rate(c), Prefs.pitch(c))
+            receive(body) { decode(emit) }
+        }
+
+        internal suspend fun probe(body: String): ByteArray {
+            val output = java.io.ByteArrayOutputStream()
+            receive(body) {
+                while (true) {
+                    val packet = nextPacket() ?: break
+                    output.write(packet)
+                }
+            }
+            return output.toByteArray()
+        }
+
+        private suspend fun nextPacket(): ByteArray? {
+            val result = withTimeoutOrNull(8000) { packets.receiveCatching() }
+                ?: throw IOException("Tiempo de espera agotado")
+            result.exceptionOrNull()?.let { throw it }
+            return result.getOrNull()
+        }
+
+        private suspend fun receive(body: String, consume: suspend () -> Unit) {
             val listener = object : WebSocketListener() {
                 private var size = 0
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -73,7 +95,7 @@ internal object EdgeSpeech {
                     }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    packets.close(IOException("Conexión interrumpida", t))
+                    packets.close(IOException(response?.let { "Edge HTTP ${it.code}" } ?: "Error de conexión", t))
                 }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     packets.close(IOException("Lectura incompleta"))
@@ -83,7 +105,7 @@ internal object EdgeSpeech {
             try {
                 socket = client.newWebSocket(request(), listener)
                 check(!cancelled)
-                decode(emit)
+                consume()
             } finally {
                 cancel()
             }
@@ -126,17 +148,14 @@ internal object EdgeSpeech {
                     codec.queueInputBuffer(slot, 0, frame?.size ?: 0, samples * 1000000 / 24000,
                         if (frame == null) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                     samples += 576
-                    drain(0)
+                    if (frame != null) drain(0)
                 }
                 val frames = EdgeProtocol.Frames()
                 while (true) {
-                    val packet = withTimeoutOrNull(8000) { packets.receiveCatching() }
-                        ?: throw IOException("Tiempo de espera agotado")
-                    packet.exceptionOrNull()?.let { throw it }
-                    val data = packet.getOrNull() ?: break
+                    val data = nextPacket() ?: break
                     for (frame in frames.append(data)) feed(frame)
                 }
-                check(samples > 0)
+                if (samples == 0L) throw IOException("Edge no devolvió audio MP3")
                 feed(null)
                 for (i in 0..300) {
                     currentCoroutineContext().ensureActive()

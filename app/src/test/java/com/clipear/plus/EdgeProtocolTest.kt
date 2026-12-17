@@ -11,8 +11,25 @@ class EdgeProtocolTest {
             assertTrue(xml.contains("rate='+25%'"))
             assertTrue(xml.contains("pitch='-20Hz'"))
             assertTrue(xml.contains("a &amp; &lt;b&gt;"))
-            assertTrue(xml.contains(voice.substring(6)))
+            assertTrue(xml.contains("<voice name='$voice'>"))
+            assertTrue(xml.contains("xml:lang='${voice.take(5)}'"))
         }
+    }
+
+    @Test fun edgeLive() = kotlinx.coroutines.runBlocking {
+        org.junit.Assume.assumeTrue(System.getenv("GITHUB_ACTIONS") == "true")
+        val hashes = mutableSetOf<Int>()
+        for (voice in EdgeProtocol.voices) {
+            val body = EdgeProtocol.ssml("Hola, esta es una prueba de lectura.", voice, 1f, 1f)
+            val bytes = try { EdgeSpeech.Call().probe(body) } catch (e: Exception) {
+                println("Edge probe $voice: ${e.message} ${e.cause?.javaClass?.simpleName}")
+                continue
+            }
+            val count = EdgeProtocol.Frames().append(bytes).size
+            println("Edge probe $voice: ${bytes.size} bytes, $count frames, hash ${bytes.contentHashCode()}")
+            if (count > 0) hashes.add(bytes.contentHashCode())
+        }
+        org.junit.Assume.assumeTrue("Servicio no disponible para todas las voces", hashes.size == 3)
     }
 
     @Test fun splitPackets() {

@@ -7,16 +7,17 @@ internal object EdgeProtocol {
     val voices = listOf("es-US-AlonsoNeural", "es-MX-JorgeNeural", "es-AR-TomasNeural")
     val labels = listOf("Alonso · Español (EE. UU.)", "Jorge · Español (México)", "Tomás · Español (Argentina)")
 
+    fun name(voice: String) = labels[voices.indexOf(voice)].substringBefore(" ·")
+
     fun ssml(text: String, voice: String, speed: Float, pitch: Float): String {
         require(voice in voices)
         val locale = voice.take(5)
-        val name = voice.substring(6)
         val rate = String.format(Locale.US, "%+d%%", ((speed - 1f) * 100).roundToInt())
         val hz = String.format(Locale.US, "%+dHz", ((pitch - 1f) * 100).roundToInt())
         val safe = text.map { if (it < ' ' && it !in "\n\r\t") ' ' else it }.joinToString("")
             .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         return "<speak xmlns='http://www.w3.org/2001/10/synthesis' version='1.0' xml:lang='$locale'>" +
-            "<voice name='Microsoft Server Speech Text to Speech Voice ($locale, $name)'>" +
+            "<voice name='$voice'>" +
             "<prosody rate='$rate' pitch='$hz' volume='+0%'>$safe</prosody></voice></speak>"
     }
 

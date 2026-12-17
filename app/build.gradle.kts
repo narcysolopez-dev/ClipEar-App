@@ -11,8 +11,8 @@ android {
         applicationId = "com.clipear.plus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     // Firma fija: GitHub Secrets (CI) -> variables de entorno; si no existen,
@@ -58,6 +58,8 @@ android {
         includeInApk = false
         includeInBundle = false
     }
+
+    testOptions.unitTests.all { it.testLogging.showStandardStreams = true }
 
     lint {
         abortOnError = false

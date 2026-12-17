@@ -108,6 +108,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
 
         findViewById<Button>(R.id.btn_read_clip).setOnClickListener {
+            syncVoice()
             startActivity(Intent(this, ClipReaderActivity::class.java).putExtra("manual", true))
         }
     }
@@ -233,7 +234,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         spinner.post { populating = false }
     }
 
+    private fun syncVoice() {
+        val selected = findViewById<Spinner>(R.id.edge_voice).selectedItemPosition
+        EdgeProtocol.voices.getOrNull(selected)?.let { Prefs.setEdgeVoice(this, it) }
+    }
+
+    override fun onPause() {
+        syncVoice()
+        super.onPause()
+    }
+
     private fun testVoice() {
+        syncVoice()
         startForegroundService(Intent(this, ReaderService::class.java)
             .setAction(ReaderService.ACTION_READ)
             .putExtra(ReaderService.EXTRA_TEXT, getString(R.string.test_text)))

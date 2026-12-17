@@ -44,8 +44,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             ACTION_TOGGLE -> toggle()
             else -> {
                 startFg()
-                val text = intent?.getStringExtra(EXTRA_TEXT)
-                if (text.isNullOrBlank()) finishNow() else load(text)
+                val text = cleanTextForSpeech(intent?.getStringExtra(EXTRA_TEXT).orEmpty())
+                if (text.isBlank()) finishNow() else load(text)
             }
         }
         return START_NOT_STICKY
@@ -148,6 +148,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                                 if (preparing) {
                                     audio.play()
                                     preparing = false
+                                    android.widget.Toast.makeText(this@ReaderService,
+                                        "Edge · " + EdgeProtocol.name(choice), android.widget.Toast.LENGTH_SHORT).show()
                                     updateNotification()
                                 }
                                 if (position < chunks.lastIndex) next = requestPart(position + 1)
@@ -161,8 +163,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 finishNow()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                fallback("Voz neuronal no disponible")
+            } catch (e: Exception) {
+                fallback(when (e) {
+                    is java.io.IOException -> e.message ?: "Error de conexión"
+                    is android.media.MediaCodec.CodecException -> "Error de decodificación"
+                    else -> "Audio de Edge no disponible"
+                })
             }
         }
         streamJob?.start()
@@ -183,7 +189,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private fun fallback(reason: String) {
         cancelAudio()
         updateNotification()
-        android.widget.Toast.makeText(this, "$reason. Usando voz local.", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Usando voz offline ($reason)", android.widget.Toast.LENGTH_SHORT).show()
         local()
     }
 
@@ -332,7 +338,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setContentText(when {
                 paused -> getString(R.string.notif_paused)
                 online && preparing -> "Preparando audio…"
-                else -> getString(R.string.notif_reading)
+                online -> "Edge · " + EdgeProtocol.name(choice)
+                else -> "Voz offline · Español (EE. UU.)"
             })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
