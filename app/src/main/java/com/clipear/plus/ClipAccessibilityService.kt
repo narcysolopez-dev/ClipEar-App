@@ -29,8 +29,12 @@ class ClipAccessibilityService : AccessibilityService() {
     }
     private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (ClipCleanup.isSelfClearing) return@OnPrimaryClipChangedListener
         val fg = foregroundPkg ?: return@OnPrimaryClipChangedListener
         if (!allowed(fg)) return@OnPrimaryClipChangedListener
+        val current = runCatching { clipboard.primaryClip }.getOrNull()
+        if (current != null && (current.itemCount == 0 || current.getItemAt(0).text.isNullOrBlank())) return@OnPrimaryClipChangedListener
+        if (current == null && !runCatching { clipboard.hasPrimaryClip() }.getOrDefault(false)) return@OnPrimaryClipChangedListener
         copied(fg)
     }
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -133,7 +137,7 @@ class ClipAccessibilityService : AccessibilityService() {
             fun capture(): Boolean {
                 if (dismissed || fg != foregroundPkg || !allowed(fg)) return true
                 val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return false
-                return ClipReaderActivity.dispatch(this, clip, false)
+                return ClipReaderActivity.dispatch(this, clip, false) { bubble.holdForCleanup() }
             }
             if (!capture()) bubble.requestClipboard(::capture) { read(fg, false) }
         }

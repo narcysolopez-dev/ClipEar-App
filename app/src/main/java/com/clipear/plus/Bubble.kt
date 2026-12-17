@@ -168,16 +168,26 @@ internal class Bubble(
 
     // Mantiene la ventana y su posición sin interceptar toques en otras apps.
     private var capture: (() -> Unit)? = null
+    private var holding = false
+    private val releaseFocus = Runnable { cancelFocusRequest() }
+    fun holdForCleanup() {
+        if (capture == null) return
+        holding = true
+        panel.removeCallbacks(releaseFocus)
+        panel.postDelayed(releaseFocus, ClipCleanup.DELAY + 10L)
+    }
     private val checkFocus = Runnable { completeFocusRequest() }
     private fun completeFocusRequest() {
         val callback = capture ?: return
         val focused = panel.hasWindowFocus()
-        val handled = try { focused && tryClipboard?.invoke() == true } finally { cancelFocusRequest() }
+        val handled = try { focused && tryClipboard?.invoke() == true } finally { if (!holding) cancelFocusRequest() }
         if (!handled) callback()
     }
     private var tryClipboard: (() -> Boolean)? = null
     fun cancelFocusRequest() {
         if (capture == null) return
+        holding = false
+        panel.removeCallbacks(releaseFocus)
         capture = null
         tryClipboard = null
         panel.removeCallbacks(checkFocus)

@@ -61,8 +61,12 @@ class ClipReaderActivity : Activity() {
             finishQuiet()
             return
         }
-        if (clip != null && dispatch(this, clip, manual || tapped, manual)) {
-            finishQuiet()
+        var cleaning = false
+        if (clip != null && dispatch(this, clip, manual || tapped, manual, { cleaning = true })) {
+            if (cleaning) {
+                handler.removeCallbacksAndMessages(null)
+                handler.postDelayed({ finishQuiet() }, ClipCleanup.DELAY + 10L)
+            } else finishQuiet()
             return
         }
         if (++attempts < 4 && hasWindowFocus()) handler.postDelayed({ readAndSpeak() }, 100)
@@ -92,7 +96,7 @@ class ClipReaderActivity : Activity() {
         fun invalidate() { generation++ }
 
         // El servicio y la actividad pasan por la misma comparación en el hilo principal.
-        fun dispatch(context: Context, clip: ClipData, explicit: Boolean, manual: Boolean = false): Boolean {
+        fun dispatch(context: Context, clip: ClipData, explicit: Boolean, manual: Boolean = false, onCleanup: () -> Unit = {}): Boolean {
             if (clip.itemCount == 0) return false
             if (!manual && clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true) {
                 if (explicit) android.widget.Toast.makeText(context, "Contenido protegido.", android.widget.Toast.LENGTH_SHORT).show()
@@ -102,7 +106,9 @@ class ClipReaderActivity : Activity() {
             if (!explicit && stamp > 0 && System.currentTimeMillis() - stamp !in 0L..3500L) return false
             val raw = clip.getItemAt(0).text?.toString() ?: return false
             if (raw.isBlank()) return false
-            return recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
+            var submitted = false
+            val handled = recent.accept(raw, stamp, SystemClock.elapsedRealtime(), explicit) { cleaned ->
+                submitted = true
                 val replace = Playback.replace
                 if (replace != null) {
                     replace(cleaned)
@@ -121,6 +127,11 @@ class ClipReaderActivity : Activity() {
                     }
                 }
             }
+            if (handled && submitted && !manual) {
+                ClipCleanup.schedule(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager, clip)
+                onCleanup()
+            }
+            return handled
         }
     }
 }

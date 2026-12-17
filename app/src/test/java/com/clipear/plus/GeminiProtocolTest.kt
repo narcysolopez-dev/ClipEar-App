@@ -19,6 +19,14 @@ class GeminiProtocolTest {
     private fun parse(mime: String, data: String) = GeminiProtocol.parse(
         """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"$mime","data":"$data"}}]}}]}""")
 
+    @Test fun cleanupOnlyForOriginalCopy() {
+        assertTrue(sameCopy(10, "Hola", 10, "Hola"))
+        assertFalse(sameCopy(10, "Hola", 11, "Hola"))
+        assertFalse(sameCopy(10, "Hola", 10, "Nuevo"))
+        assertFalse(sameCopy(10, "Hola", 10, null))
+        assertFalse(sameCopy(10, "", 10, ""))
+    }
+
     @Test fun pcm() {
         val audio = parse("audio/L16;codec=pcm;rate=22050", "AQI=")
         assertEquals(22050, audio.rate)

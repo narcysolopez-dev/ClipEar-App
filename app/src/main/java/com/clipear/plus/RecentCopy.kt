@@ -19,3 +19,6 @@ internal class RecentCopy {
         return true
     }
 }
+
+internal fun sameCopy(stamp: Long, raw: String, currentStamp: Long, current: String?) =
+    raw.isNotBlank() && stamp == currentStamp && raw == current
