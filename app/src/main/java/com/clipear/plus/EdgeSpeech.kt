@@ -8,7 +8,6 @@ import kotlinx.coroutines.channels.Channel
 import okhttp3.*
 import okio.ByteString
 import java.io.IOException
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -23,8 +22,7 @@ internal object EdgeSpeech {
 
     private fun request(): Request {
         val ticks = ((System.currentTimeMillis() / 1000 + 11644473600L) / 300) * 3000000000L
-        val hash = MessageDigest.getInstance("SHA-256").digest("$ticks$TOKEN".toByteArray())
-            .joinToString("") { "%02X".format(Locale.US, it) }
+        val hash = EdgeVersion.header("$ticks$TOKEN".toByteArray())
         return Request.Builder().url("$URL?TrustedClientToken=$TOKEN&ConnectionId=${id()}" +
             "&Sec-MS-GEC=$hash&Sec-MS-GEC-Version=2-143.0.3650.75")
             .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
