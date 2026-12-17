@@ -17,6 +17,10 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import android.media.AudioTrack
+import android.media.AudioAttributes
+import android.media.AudioFormat
 
 /**
  * ForegroundService que lee el texto con TextToSpeech nativo.
@@ -48,25 +52,25 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var download: Job? = null
-    private var queued: android.media.MediaPlayer? = null
-    private var failedAhead = false
-    private var call: Gemini.Call? = null
-    private var player: android.media.MediaPlayer? = null
+    private var streamJob: Job? = null
+    private val requests = mutableSetOf<Gemini.Call>()
+    private var track: AudioTrack? = null
     private var online = false
+    private var preparing = false
     private var choice = ""
 
     private fun cancelAudio() {
-        call?.cancel()
-        call = null
-        download?.cancel()
-        download = null
-        queued?.release()
-        queued = null
-        failedAhead = false
-        player?.release()
-        player = null
         online = false
+        preparing = false
+        requests.toList().forEach { it.cancel() }
+        requests.clear()
+        streamJob?.cancel()
+        streamJob = null
+        track?.let { audio ->
+            runCatching { audio.pause(); audio.flush() }
+            audio.release()
+        }
+        track = null
     }
 
     private fun load(text: String) {
@@ -74,6 +78,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.stop = ::finishNow
         tts?.stop()
         online = Prefs.online(this)
+        preparing = online
         choice = Prefs.gemini(this)
         chunks = if (online) speechChunks(text) else split(text, 3000)
         index = 0
@@ -83,78 +88,100 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         if (!online) local()
         else if (Prefs.secret(this) == null) fallback("Falta la clave de Gemini")
-        else fetch()
+        else playStream()
     }
 
-    // Una sola petición en curso. La identidad de la llamada invalida respuestas tardías.
-    private fun fetch(target: Int = index) {
-        if (call != null || target !in chunks.indices || !online) return
+    // Cola acotada por fragmento. Los productores HTTP nunca bloquean el hilo de la interfaz.
+    private fun CoroutineScope.requestPart(position: Int): Channel<ByteArray> {
+        val pipe = Channel<ByteArray>(8)
         val task = Gemini.Call()
-        call = task
-        val text = chunks[target]
+        requests.add(task)
+        val text = chunks[position]
         val voice = choice
-        download = scope.launch {
-            var owned: android.media.MediaPlayer? = null
+        launch {
             try {
                 withContext(Dispatchers.IO) {
-                    owned = task.fetch(applicationContext, text, voice)
+                    task.stream(applicationContext, text, voice) { pipe.send(it) }
                 }
-                if (call !== task) return@launch
-                call = null
-                val mp = checkNotNull(owned)
-                owned = null
-                if (target == index) activate(mp) else queued = mp
+                pipe.close()
+            } catch (e: Exception) {
+                pipe.close(e)
+            } finally {
+                requests.remove(task)
+            }
+        }
+        return pipe
+    }
+
+    private fun playStream() {
+        streamJob = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                var pipe = requestPart(0)
+                val rate = 24000
+                val mono = AudioFormat.CHANNEL_OUT_MONO
+                val pcm = AudioFormat.ENCODING_PCM_16BIT
+                val audio = AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(pcm).setChannelMask(mono)
+                        .setSampleRate(rate).build())
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(maxOf(9600, AudioTrack.getMinBufferSize(rate, mono, pcm) * 3))
+                    .build()
+                track = audio
+                var frames = 0L
+                for (position in chunks.indices) {
+                    index = position
+                    var next: Channel<ByteArray>? = null
+                    var first = true
+                    for (bytes in pipe) {
+                        var offset = 0
+                        while (offset < bytes.size) {
+                            ensureActive()
+                            while (paused) delay(20)
+                            val written = audio.write(bytes, offset, bytes.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                            check(written >= 0)
+                            if (written == 0) { delay(8); continue }
+                            offset += written
+                            frames += written / 2
+                            if (first) {
+                                first = false
+                                if (preparing) {
+                                    audio.play()
+                                    runCatching {
+                                        audio.playbackParams = android.media.PlaybackParams()
+                                            .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
+                                    }
+                                    preparing = false
+                                    updateNotification()
+                                }
+                                if (position < chunks.lastIndex) next = requestPart(position + 1)
+                            }
+                        }
+                    }
+                    check(!first)
+                    next?.let { pipe = it }
+                }
+                drain(audio, frames)
+                finishNow()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (call === task) {
-                    call = null
-                    if (target == index) fallback("Gemini no disponible")
-                    else failedAhead = true
-                }
-            } finally {
-                owned?.release()
+                fallback("Gemini no disponible")
             }
         }
+        streamJob?.start()
     }
 
-    private fun activate(mp: android.media.MediaPlayer) {
-        player = mp
-        mp.setOnErrorListener { source, _, _ ->
-            if (source === player) fallback("Error de audio")
-            true
-        }
-        mp.setOnCompletionListener { done ->
-            if (done === player) {
-                player = null
-                done.release()
-                index++
-                val next = queued
-                queued = null
-                when {
-                    index >= chunks.size -> finishNow()
-                    failedAhead -> fallback("Gemini no disponible")
-                    next != null -> activate(next)
-                    else -> { updateNotification(); fetch() }
-                }
-            }
-        }
-        if (!paused) startPlayer(mp)
-        if (online) {
-            updateNotification()
-            if (!paused) fetch(index + 1)
-        }
-    }
-
-    private fun startPlayer(mp: android.media.MediaPlayer) {
-        try {
-            mp.start()
-            runCatching {
-                mp.playbackParams = android.media.PlaybackParams()
-                    .setSpeed(Prefs.rate(this)).setPitch(Prefs.pitch(this))
-            }
-        } catch (_: Exception) {
-            fallback("Error de reproducción")
+    private suspend fun drain(audio: AudioTrack, frames: Long) {
+        var previous = -1
+        var stalled = 0
+        while (audio.playbackHeadPosition.toLong() < frames) {
+            delay(12)
+            val head = audio.playbackHeadPosition
+            stalled = if (!paused && previous == head) stalled + 1 else 0
+            if (stalled > 160) break
+            previous = head
         }
     }
 
@@ -248,14 +275,13 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         paused = !paused
         if (online) {
-            val mp = player
-            if (mp != null) {
-                if (paused) runCatching { mp.pause() }.onFailure { fallback("Error al pausar") }
-                else {
-                    startPlayer(mp)
-                    if (queued == null && !failedAhead) fetch(index + 1)
+            if (!preparing) {
+                try {
+                    if (paused) track?.pause() else track?.play()
+                } catch (_: Exception) {
+                    fallback("Error de reproducción")
                 }
-            } else if (!paused && call == null) fetch()
+            }
         } else if (ready) {
             gen++
             if (paused) tts?.stop() else speakFrom(index)
@@ -310,7 +336,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setContentTitle(getString(R.string.app_name))
             .setContentText(when {
                 paused -> getString(R.string.notif_paused)
-                online && player == null -> "Generando audio con Gemini…"
+                online && preparing -> "Preparando audio…"
                 else -> getString(R.string.notif_reading)
             })
             .setOngoing(true)
@@ -340,7 +366,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification() {
-        Playback.update(if (paused) 2 else if (online && player == null) 3 else 1)
+        Playback.update(if (paused) 2 else if (online && preparing) 3 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
     }

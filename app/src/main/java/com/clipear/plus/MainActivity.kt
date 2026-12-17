@@ -13,7 +13,6 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import com.google.android.material.materialswitch.MaterialSwitch as Switch
@@ -157,24 +156,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // ---- Apps permitidas ----
 
     private fun loadApps() {
-        val box = findViewById<LinearLayout>(R.id.apps_container)
-        box.removeAllViews()
-        val enabled = Prefs.apps(this)
-        for ((pkg, label) in Prefs.catalog) {
-            val row = Switch(this)
-            val title = android.text.SpannableString(label + "\n" + Prefs.packages(this, pkg))
-            title.setSpan(android.text.style.RelativeSizeSpan(0.78f), label.length + 1,
-                title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            title.setSpan(android.text.style.ForegroundColorSpan(
-                com.google.android.material.color.MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSurfaceVariant)
-            ), label.length + 1, title.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            row.textSize = 16f
-            row.switchPadding = (10 * resources.displayMetrics.density).toInt()
-            row.text = title
-            row.minimumHeight = (60 * resources.displayMetrics.density).toInt()
-            row.isChecked = pkg in enabled
-            row.setOnCheckedChangeListener { _, on -> Prefs.setAppEnabled(this, pkg, on) }
-            box.addView(row)
+        findViewById<TextView>(R.id.apps_count).text =
+            getString(R.string.active_count, Prefs.apps(this).size, Prefs.catalog.size)
+        findViewById<View>(R.id.open_apps).setOnClickListener {
+            startActivity(Intent(this, AllowedAppsActivity::class.java))
         }
     }
 

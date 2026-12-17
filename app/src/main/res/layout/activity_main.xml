@@ -47,12 +47,12 @@
             app:cardElevation="0dp" app:strokeWidth="0dp"
             app:cardBackgroundColor="?attr/colorSurface">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:padding="18dp">
+                android:orientation="vertical" android:padding="14dp">
                 <TextView
             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="4dp"
             android:text="@string/section_permissions"
             android:textStyle="bold" />
 
@@ -76,6 +76,26 @@
         <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/pinned"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:text="Mantener la burbuja en apps permitidas" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/open_apps" android:clickable="true" android:focusable="true"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
+            app:cardElevation="0dp" app:strokeWidth="0dp" app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout android:orientation="horizontal" android:gravity="center_vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="18dp">
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                        android:textStyle="bold" android:text="@string/section_apps" />
+                    <TextView android:id="@+id/apps_count" android:textColor="?attr/colorPrimary"
+                        android:layout_marginTop="4dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                </LinearLayout>
+                <TextView android:text="›" android:textSize="30sp" android:textColor="?attr/colorPrimary"
+                    android:importantForAccessibility="no" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -157,36 +177,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="14dp" app:cardCornerRadius="22dp"
-            app:cardElevation="0dp" app:strokeWidth="0dp"
-            app:cardBackgroundColor="?attr/colorSurface">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:padding="18dp">
-                <TextView
-            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="@string/section_apps"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/apps_container"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/apps_loading"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:padding="8dp"
-                android:text="@string/loading_apps" />
-        </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        
 
         <TextView
             android:layout_width="match_parent"

@@ -41,6 +41,9 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
+        <activity android:name=".AllowedAppsActivity" android:exported="false"
+            android:label="@string/section_apps" android:parentActivityName=".MainActivity" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

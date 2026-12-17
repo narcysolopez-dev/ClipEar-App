@@ -1,13 +1,11 @@
 package com.clipear.plus
 
 import android.content.Context
-import android.media.MediaPlayer
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import android.media.MediaDataSource
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -52,24 +50,10 @@ internal object Gemini {
             .put("annotations", JSONArray().put(JSONObject().put("type", "speech_metadata").put("style", style)))
         val user = JSONObject().put("type", "user_input").put("content", JSONArray().put(part))
         val speech = JSONObject().put("voice", if (orion) "Orus" else choice)
-        return JSONObject().put("model", "gemini-3.8-flash-tts").put("store", false)
+        return JSONObject().put("model", "gemini-3.8-flash-tts").put("store", false).put("stream", true)
             .put("input", JSONArray().put(user))
             .put("response_format", JSONObject().put("type", "audio"))
             .put("generation_config", JSONObject().put("speech_config", JSONArray().put(speech))).toString()
-    }
-
-    private fun audio(response: String): ByteArray {
-        val steps = JSONObject(response).getJSONArray("steps")
-        for (i in steps.length() - 1 downTo 0) {
-            val step = steps.getJSONObject(i)
-            if (step.optString("type") != "model_output") continue
-            val content = step.getJSONArray("content")
-            for (j in 0 until content.length()) {
-                val part = content.getJSONObject(j)
-                if (part.optString("type") == "audio") return Base64.decode(part.getString("data"), Base64.DEFAULT)
-            }
-        }
-        error("Sin audio")
     }
 
     class Call {
@@ -80,59 +64,52 @@ internal object Gemini {
             connection?.let { Thread { runCatching { it.disconnect() } }.start() }
         }
 
-        fun fetch(c: Context, text: String, voice: String): MediaPlayer {
+        suspend fun stream(c: Context, text: String, voice: String, emit: suspend (ByteArray) -> Unit) {
             check(!cancelled && Prefs.online(c))
             val token = decrypt(requireNotNull(Prefs.secret(c)))
             val http = URL(ENDPOINT).openConnection() as HttpURLConnection
             connection = http
-            val wav = try {
+            try {
                 check(!cancelled)
                 http.requestMethod = "POST"
                 http.instanceFollowRedirects = false
                 http.connectTimeout = 8000
                 http.readTimeout = 30000
                 http.doOutput = true
+                http.setRequestProperty("Accept", "text/event-stream")
+                http.setRequestProperty("Connection", "keep-alive")
                 http.setRequestProperty("Content-Type", "application/json")
                 http.setRequestProperty("x-goog-api-key", token)
                 http.outputStream.use { it.write(request(text, voice).toByteArray()) }
                 check(http.responseCode in 200..299)
-                val body = http.inputStream.bufferedReader().use { reader ->
-                    val out = StringBuilder()
-                    val buffer = CharArray(8192)
-                    while (true) {
-                        val n = reader.read(buffer)
-                        if (n < 0) break
-                        check(!cancelled && out.length + n <= 6_000_000)
-                        out.append(buffer, 0, n)
+                var total = 0
+                http.inputStream.bufferedReader().use { reader ->
+                    while (!cancelled) {
+                        val line = reader.readLine() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val data = line.substring(5).trim()
+                        if (data == "[DONE]") break
+                        if (data.isEmpty()) continue
+                        val event = JSONObject(data)
+                        when (event.optString("event_type")) {
+                            "error", "interaction.failed" -> error("Error de Gemini")
+                            "interaction.completed" -> break
+                            "step.delta" -> {
+                                val delta = event.getJSONObject("delta")
+                                if (delta.optString("type") != "audio") continue
+                                val pcm = Base64.decode(delta.optString("data"), Base64.DEFAULT)
+                                if (pcm.isEmpty()) continue
+                                total += pcm.size
+                                check(total <= 6000000 && pcm.size % 2 == 0)
+                                emit(pcm)
+                            }
+                        }
                     }
-                    out.toString()
                 }
-                audio(body)
+                check(!cancelled && total > 0)
             } finally {
                 connection = null
                 http.disconnect()
-            }
-            check(!cancelled && wav.size > 44)
-            val player = MediaPlayer()
-            try {
-                player.setDataSource(object : MediaDataSource() {
-                    override fun getSize() = wav.size.toLong()
-                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                        if (size == 0) return 0
-                        if (position < 0 || position >= wav.size) return -1
-                        val start = position.toInt()
-                        val count = minOf(size, wav.size - start)
-                        wav.copyInto(buffer, offset, start, start + count)
-                        return count
-                    }
-                    override fun close() {}
-                })
-                player.prepare()
-                check(!cancelled)
-                return player
-            } catch (e: Exception) {
-                player.release()
-                throw e
             }
         }
     }

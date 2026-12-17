@@ -57,7 +57,7 @@ internal class Bubble(
         panel.addView(this, dp(48), dp(48))
     }
     private val loading = ProgressBar(service, null, android.R.attr.progressBarStyleSmall).apply {
-        contentDescription = "Generando audio con Gemini"
+        contentDescription = "Preparando audio…"
         indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFCDBDFF.toInt())
         panel.addView(this, dp(32), dp(32))
     }

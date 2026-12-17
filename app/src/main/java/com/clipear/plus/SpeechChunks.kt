@@ -7,15 +7,15 @@ internal fun speechChunks(text: String): List<String> {
     while (start < text.length) {
         while (start < text.length && text[start].isWhitespace()) start++
         if (start == text.length) break
-        val limit = if (result.isEmpty()) 200 else 420
-        val min = if (result.isEmpty()) 120 else 350
+        val limit = if (result.isEmpty()) 84 else 320
+        val min = if (result.isEmpty()) 1 else 250
         var end = minOf(start + limit, text.length)
         if (end < text.length) {
             val range = end downTo start + min
-            val sentence = range.firstOrNull { i ->
-                text[i - 1] == '\n' || (text[i - 1] in ".!?" && text[i].isWhitespace())
+            val sentence = (if (result.isEmpty()) range.reversed() else range).firstOrNull { i ->
+                text[i - 1] == '\n' || (text[i - 1] in (if (result.isEmpty()) ",.!?;" else ".!?") && text[i].isWhitespace())
             }
-            end = sentence ?: range.firstOrNull { text[it].isWhitespace() } ?: end
+            end = sentence ?: (end downTo start + (if (result.isEmpty()) 55 else 210)).firstOrNull { text[it].isWhitespace() } ?: end
             if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
         }
         result.add(text.substring(start, end).trimEnd())
