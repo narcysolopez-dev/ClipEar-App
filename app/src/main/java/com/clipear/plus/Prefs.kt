@@ -82,7 +82,11 @@ object Prefs {
     fun auto(c: Context) = sp(c).getBoolean("auto", false)
     fun pinned(c: Context) = sp(c).getBoolean("pinned", false)
     fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
-    fun hasVoice(c: Context) = sp(c).contains(K_VOICE)
+    fun online(c: Context) = sp(c).getBoolean("online", false)
+    fun gemini(c: Context) = sp(c).getString("gemini_voice", null) ?: Gemini.names.first()
+    fun setGemini(c: Context, voice: String) = sp(c).edit().putString("gemini_voice", voice).apply()
+    fun secret(c: Context) = sp(c).getString("api_cipher", null)
+    fun saveSecret(c: Context, value: String?) = sp(c).edit().putString("api_cipher", value).apply()
     fun voice(c: Context): String = sp(c).getString(K_VOICE, "") ?: ""
     fun setVoice(c: Context, name: String) = sp(c).edit().putString(K_VOICE, name).apply()
 

@@ -46,17 +46,89 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         return START_NOT_STICKY
     }
 
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var call: Gemini.Call? = null
+    private var player: android.media.MediaPlayer? = null
+    private var online = false
+    private var choice = ""
+
+    private fun cancelAudio() {
+        call?.cancel()
+        call = null
+        player?.release()
+        player = null
+        online = false
+    }
+
     private fun load(text: String) {
-        chunks = split(text, 3000)
+        cancelAudio()
+        tts?.stop()
+        online = Prefs.online(this)
+        choice = Prefs.gemini(this)
+        chunks = split(text, if (online) 520 else 3000)
         index = 0
         paused = false
         gen++
         updateNotification()
+        if (chunks.isEmpty()) { finishNow(); return }
+        if (!online) local()
+        else if (Prefs.secret(this) == null) fallback("Falta la clave de Gemini")
+        else fetch()
+    }
+
+    private fun fetch() {
+        val task = Gemini.Call()
+        call = task
+        val text = chunks[index]
+        val voice = choice
+        worker.execute {
+            val result = try { task.fetch(applicationContext, text, voice) } catch (_: Exception) { null }
+            main.post {
+                if (task !== call) { result?.release(); return@post }
+                call = null
+                if (result == null) { fallback("Gemini no disponible"); return@post }
+                player = result
+                result.setOnErrorListener { mp, _, _ ->
+                    if (mp === player) fallback("Error de audio")
+                    true
+                }
+                result.setOnCompletionListener { mp ->
+                    if (mp === player) {
+                        player = null
+                        mp.release()
+                        index++
+                        if (index >= chunks.size) finishNow() else if (!paused) fetch()
+                    }
+                }
+                if (!paused) startPlayer(result)
+            }
+        }
+    }
+
+    private fun startPlayer(mp: android.media.MediaPlayer) {
+        try {
+            mp.start()
+            runCatching {
+                mp.playbackParams = android.media.PlaybackParams()
+                    .setSpeed(Prefs.rate(this)).setPitch(Prefs.pitch(this))
+            }
+        } catch (_: Exception) {
+            fallback("Error de reproducción")
+        }
+    }
+
+    private fun fallback(reason: String) {
+        cancelAudio()
+        android.widget.Toast.makeText(this, "$reason. Usando voz local.", android.widget.Toast.LENGTH_SHORT).show()
+        local()
+    }
+
+    private fun local() {
         if (tts == null) {
             tts = TextToSpeech(this, this)
         } else if (ready) {
             applySettings()
-            speakFrom(0)
+            if (!paused) speakFrom(index)
         }
     }
 
@@ -66,6 +138,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private fun initialized(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
+            if (online) { tts?.shutdown(); tts = null; return }
             showError()
             finishNow()
             return
@@ -86,8 +159,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 main.post { if (gen == generation) { showError(); finishNow() } }
             }
         })
+        if (online) return
         applySettings()
-        if (!paused) speakFrom(0)
+        if (!paused) speakFrom(index)
     }
 
     private fun ended(id: String?) {
@@ -129,17 +203,19 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun toggle() {
-        val t = tts ?: return
-        if (!ready) return
-        if (paused) {
+        if (chunks.isEmpty()) { finishNow(); return }
+        paused = !paused
+        if (online) {
+            val mp = player
+            if (mp != null) {
+                if (paused) runCatching { mp.pause() }.onFailure { fallback("Error al pausar") }
+                else startPlayer(mp)
+            } else if (!paused && call == null) fetch()
+        } else if (ready) {
             gen++
-            speakFrom(index)
-        } else {
-            paused = true
-            gen++
-            t.stop()
-            updateNotification()
+            if (paused) tts?.stop() else speakFrom(index)
         }
+        updateNotification()
     }
 
     private fun showError() {
@@ -147,6 +223,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun finishNow() {
+        cancelAudio()
+        chunks = emptyList()
         gen++
         tts?.let {
             it.stop()
@@ -160,10 +238,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        tts?.let {
-            it.stop()
-            it.shutdown()
-        }
+        cancelAudio()
+        worker.shutdownNow()
+        gen++
+        tts?.stop()
+        tts?.shutdown()
         tts = null
         Playback.update(0)
         super.onDestroy()
@@ -250,17 +329,18 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 internal fun android.speech.tts.Voice.pending() =
     features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
 
+internal fun TextToSpeech.offlineSpanish() = voices.orEmpty()
+    .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired && !it.pending() }
+    .sortedWith(compareBy({ !it.locale.country.equals("US", true) }, { it.name }))
+
 internal fun TextToSpeech.configureVoice(context: Context) {
     setSpeechRate(Prefs.rate(context))
     setPitch(Prefs.pitch(context))
-    val key = Prefs.voice(context)
-    if (key.startsWith("lang:")) {
-        if (setLanguage(Locale.forLanguageTag(key.substring(5))) >= 0) return
-    } else if (key.isNotEmpty()) {
-        val selected = voices?.firstOrNull { it.name == key }
-        if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS && !selected.pending()) return
-    }
-    if (!Prefs.hasVoice(context) && setLanguage(Locale("es")) >= 0) return
-    if (setLanguage(Locale.getDefault()) < 0 && setLanguage(Locale("es")) < 0)
-        defaultVoice?.let { setVoice(it) }
+    val saved = Prefs.voice(context)
+    val list = offlineSpanish()
+    val selected = list.firstOrNull { it.locale.country == "US" && it.name == saved }
+    if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS) return
+    for (v in list) if (setVoice(v) == TextToSpeech.SUCCESS) return
+    if (setLanguage(Locale("es", "US")) < 0 && setLanguage(Locale("es")) < 0)
+        android.widget.Toast.makeText(context, "Instala una voz en español en Android.", android.widget.Toast.LENGTH_LONG).show()
 }

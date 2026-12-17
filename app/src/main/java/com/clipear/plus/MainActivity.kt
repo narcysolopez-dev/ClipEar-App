@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
-import android.speech.tts.Voice
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -76,6 +75,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnCheckedChangeListener { _, on -> Prefs.option(this@MainActivity, "pinned", on) }
         }
         spinner = findViewById(R.id.spinner_voice)
+        setupEngines()
         seekSpeed = findViewById(R.id.seek_speed)
         seekPitch = findViewById(R.id.seek_pitch)
         labelSpeed = findViewById(R.id.label_speed)
@@ -197,62 +197,80 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun populate() {
-        val t = tts ?: return
-        val list = t.voices.orEmpty().sortedWith(compareBy<Voice>(
-            { it.locale.language != "es" }, { it.pending() }, { it.isNetworkConnectionRequired },
-            { it.locale.displayName }, { it.name }))
-        val options = arrayListOf<Pair<String, String>>()
-        val spanish = mutableSetOf<String>()
-        for (v in list) if (v.locale.language == "es") spanish.add(v.name)
-        for (v in list) {
-            val extra = when {
-                v.pending() -> " (requiere descarga)"
-                v.isNetworkConnectionRequired -> " (Internet)"
-                else -> ""
-            }
-            options.add(v.name to "${v.locale.displayName} — ${v.name}$extra")
-        }
-        if (list.none { it.locale.language == "es" && !it.pending() }) {
-            val langs = t.availableLanguages.orEmpty().ifEmpty {
-                listOf(Locale("es"), Locale.getDefault()).filter { t.isLanguageAvailable(it) >= 0 }.toSet()
-            }
-            for (lang in langs.sortedBy { it.displayName }) {
-                if (lang.language == "es") spanish.add("lang:" + lang.toLanguageTag())
-                if (list.isNotEmpty() && lang.language != "es") continue
-                options.add("lang:" + lang.toLanguageTag() to lang.displayName)
-            }
-            if (options.isEmpty()) Toast.makeText(this, "Instala datos de voz en los ajustes de síntesis de Android.", Toast.LENGTH_LONG).show()
-        }
-        options.sortBy { it.first !in spanish }
-        options.add(spanish.size.coerceAtMost(options.size), "" to getString(R.string.voice_default))
-        if (!Prefs.hasVoice(this)) {
-            val first = list.firstOrNull { it.locale.language == "es" && !it.pending() }?.name
-                ?: spanish.firstOrNull { it.startsWith("lang:") } ?: spanish.firstOrNull()
-            if (first != null) Prefs.setVoice(this, first)
-        }
-        populating = true
-        keys = options.map { it.first }
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, options.map { it.second }).also {
+    private fun choices(view: Spinner, labels: List<String>, initial: Int, change: (Int) -> Unit) {
+        view.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        spinner.setSelection(keys.indexOf(Prefs.voice(this)).let { if (it < 0) keys.indexOf("") else it }, false)
+        view.setSelection(initial, false)
+        view.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (pos in labels.indices) change(pos)
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
+
+    private fun setupEngines() {
+        val field = findViewById<android.widget.EditText>(R.id.api_key)
+        val save = findViewById<Button>(R.id.save_key)
+        fun refresh() {
+            val saved = Prefs.secret(this) != null
+            field.hint = if (saved) "Clave guardada ••••" else "Gemini API Key"
+            save.text = if (saved && field.text.isEmpty()) "Borrar" else "Guardar"
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = refresh()
+        })
+        refresh()
+        save.setOnClickListener {
+            val value = field.text.toString().trim()
+            if (value.isEmpty() && Prefs.secret(this) == null) return@setOnClickListener
+            try {
+                Prefs.saveSecret(this, if (value.isEmpty()) null else Gemini.encrypt(value))
+                field.text.clear()
+                refresh()
+                Toast.makeText(this, if (value.isEmpty()) "Clave eliminada" else "Clave guardada", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "No se pudo proteger la clave.", Toast.LENGTH_LONG).show()
+            }
+        }
+        choices(findViewById(R.id.gemini_voice), Gemini.names,
+            Gemini.names.indexOf(Prefs.gemini(this)).coerceAtLeast(0)) { Prefs.setGemini(this, Gemini.names[it]) }
+        fun display(online: Boolean) {
+            findViewById<View>(R.id.cloud).visibility = if (online) View.VISIBLE else View.GONE
+            spinner.visibility = if (online) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.local_label).visibility = spinner.visibility
+        }
+        display(Prefs.online(this))
+        choices(findViewById(R.id.motor), listOf("Voz del sistema (Offline, Español US)", "Voz Gemini (Online)"),
+            if (Prefs.online(this)) 1 else 0) {
+            Prefs.option(this, "online", it == 1)
+            display(it == 1)
+        }
+    }
+
+    private fun populate() {
+        val list = tts?.offlineSpanish().orEmpty().filter { it.locale.country.equals("US", true) }
+        populating = true
+        keys = list.map { it.name }
+        val labels = keys.ifEmpty { listOf("Sin voz es-US instalada. Se intentará otro español.") }
+        spinner.isEnabled = keys.isNotEmpty()
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spinner.setSelection(keys.indexOf(Prefs.voice(this)).coerceAtLeast(0), false)
         spinner.post { populating = false }
     }
 
     private fun testVoice() {
-        if (!ready) {
-            if (!starting) connect()
-            Toast.makeText(this, "Iniciando el motor de voz…", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val t = tts ?: return
-        t.configureVoice(this)
-        if (t.speak(getString(R.string.test_text), TextToSpeech.QUEUE_FLUSH, null, "test") == TextToSpeech.ERROR)
-            Toast.makeText(this, R.string.tts_error, Toast.LENGTH_LONG).show()
+        startForegroundService(Intent(this, ReaderService::class.java)
+            .setAction(ReaderService.ACTION_READ)
+            .putExtra(ReaderService.EXTRA_TEXT, getString(R.string.test_text)))
     }
 
-    private fun updateLabels() {
+    private fun updateLabels()() {
         labelSpeed.text = getString(R.string.speed_label, fmt(Prefs.progressToValue(seekSpeed.progress)))
         labelPitch.text = getString(R.string.pitch_label, fmt(Prefs.progressToValue(seekPitch.progress)))
     }
