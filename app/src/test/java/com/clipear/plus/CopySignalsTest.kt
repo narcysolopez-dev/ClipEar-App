@@ -12,6 +12,21 @@ class CopySignalsTest {
         assertTrue(CopySignals.panel("MiuiControlCenterPanel"))
         assertFalse(CopySignals.panel("android.widget.Toast"))
     }
+    @Test fun overviewAndShade() {
+        assertTrue(CopySignals.homeOrRecents("com.miui.home", "Launcher"))
+        assertTrue(CopySignals.homeOrRecents("com.android.launcher3", "QuickstepLauncher"))
+        assertTrue(CopySignals.homeOrRecents("com.android.systemui", "RecentsActivity"))
+        assertTrue(CopySignals.homeOrRecents("com.android.systemui", "Overview"))
+        assertFalse(CopySignals.homeOrRecents("com.android.systemui", "NotificationShadeWindowView"))
+        assertFalse(CopySignals.homeOrRecents("com.miui.notification", "ControlCenter"))
+        assertFalse(CopySignals.homeOrRecents("com.facebook.katana", "Overview"))
+    }
+
+    @Test fun speechWithoutTags() {
+        assertEquals("Hola mundo", cleanTextForSpeech("Hola #Nación_2026 🔥 mundo"))
+        assertEquals("", cleanTextForSpeech("＃Texto #uno#dos 😃"))
+    }
+
     @Test fun copyNotices() {
         for (label in listOf("Copiado", "Se copió al portapapeles", "Copied!", "Clipboard"))
             assertTrue(CopySignals.notice(label))

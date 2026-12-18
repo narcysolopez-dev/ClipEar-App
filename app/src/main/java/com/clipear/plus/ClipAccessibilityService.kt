@@ -88,6 +88,11 @@ class ClipAccessibilityService : AccessibilityService() {
         Prefs.observe(this, settings, true)
         Playback.onBubbleError = bubble::error
         Playback.listener = { bubble.playback(it) }
+        val active = activePackage()
+        if (active != null && allowed(active)) {
+            foregroundPkg = active
+            refreshBubble()
+        }
     }
 
     override fun onDestroy() {
@@ -100,6 +105,13 @@ class ClipAccessibilityService : AccessibilityService() {
         screenScope.cancel()
         super.onDestroy()
     }
+
+    @Suppress("DEPRECATION")
+    private fun activePackage(): String? = runCatching {
+        rootInActiveWindow?.let { root ->
+            try { root.packageName?.toString() } finally { root.recycle() }
+        }
+    }.getOrNull()
 
     private fun allowed(pkg: String) = Prefs.isEnabled(this) && Prefs.isAppEnabled(this, pkg)
 
@@ -118,6 +130,12 @@ class ClipAccessibilityService : AccessibilityService() {
         val system = CopySignals.system(pkg)
         val className = e.className?.toString()
         if (system && CopySignals.panel(className)) return
+        if (window && CopySignals.homeOrRecents(pkg, className)) {
+            cancelPending()
+            foregroundPkg = null
+            bubble.conceal()
+            return
+        }
         if (system && CopySignals.clipOverlay(className)) {
             foregroundPkg?.let { copied(it) }
             return
@@ -125,11 +143,16 @@ class ClipAccessibilityService : AccessibilityService() {
         if (system && window && !e.text.any { COPY_NOTICE.matches(it.toString().trim().lowercase(Locale.ROOT)) }) return
         if (!system && isIme(pkg)) return
         val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
-        if (!system && (window || click) && foregroundPkg != pkg) {
-            cancelPending()
-            foregroundPkg = pkg
-            dismissed = false
-            refreshBubble()
+        val restored = !system && foregroundPkg != pkg &&
+            e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            !dismissed && allowed(pkg) && activePackage() == pkg
+        if (!system && (window || click || restored)) {
+            val changed = foregroundPkg != pkg
+            if (changed) {
+                cancelPending()
+                foregroundPkg = pkg
+            }
+            if (changed || window) refreshBubble()
         }
         val fg = foregroundPkg ?: return
         if ((!system && pkg != fg) || dismissed || !allowed(fg)) return

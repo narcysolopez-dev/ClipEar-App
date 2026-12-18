@@ -67,19 +67,20 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         preparing = false
         streamJob?.cancel()
         gemini = false
-        aiRequests.toList().forEach { it.cancel() }
+        aiRequests.toList().forEach { runCatching { it.cancel() } }
         aiRequests.clear()
-        requests.toList().forEach { it.cancel() }
+        requests.toList().forEach { runCatching { it.cancel() } }
         requests.clear()
         streamJob = null
         track?.let { audio ->
             runCatching { audio.pause(); audio.flush() }
-            audio.release()
+            runCatching { audio.release() }
         }
         track = null
     }
 
     private fun startReading(text: String) {
+        Playback.retry = null
         cancelAudio()
         Playback.replace = ::startReading
         Playback.stop = ::finishNow
@@ -203,6 +204,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 }
                 drain(audio, frames)
                 finishNow()
+            } catch (e: TimeoutCancellationException) {
+                ensureActive()
+                endWithError("Tiempo de espera agotado")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -232,7 +236,15 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private fun endWithError(reason: String) {
         android.util.Log.e(if (gemini) "ClipEarGemini" else "ClipEar", reason)
-        finishNow()
+        val pendingText = chunks.drop(index).joinToString("\n")
+        gen++
+        cancelAudio()
+        paused = false
+        chunks = emptyList()
+        Playback.retry = { startReading(pendingText) }
+        Playback.update(0)
+        runCatching { updateNotification() }
+            .onFailure { android.util.Log.w("ClipEar", "No se pudo actualizar la notificación") }
         Playback.report(reason)
     }
 
@@ -316,7 +328,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun toggle() {
-        if (chunks.isEmpty()) { finishNow(); return }
+        if (chunks.isEmpty()) { Playback.retry?.invoke(); return }
         paused = !paused
         if (online) {
             if (!preparing) {
@@ -348,6 +360,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        Playback.retry = null
         Playback.replace = null
         Playback.stop = null
         Playback.update(0)
@@ -362,6 +375,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        Playback.retry = null
         Playback.replace = null
         Playback.stop = null
         Playback.update(0)
@@ -377,11 +391,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
             )
         }
-        val toggleLabel = getString(if (paused) R.string.action_resume else R.string.action_pause)
+        val toggleLabel = if (Playback.retry != null) "Reintentar" else getString(if (paused) R.string.action_resume else R.string.action_pause)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(when {
+                chunks.isEmpty() -> "Listo para leer"
                 paused -> getString(R.string.notif_paused)
                 online && preparing -> "Preparando audio…"
                 online -> voiceLabel()
@@ -414,7 +429,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification() {
-        Playback.update(if (paused) 2 else if (online && preparing) 3 else 1)
+        Playback.update(if (chunks.isEmpty()) 0 else if (paused) 2 else if (online && preparing) 3 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
     }

@@ -9,6 +9,14 @@ internal object CopySignals {
         pkg.startsWith("com.miui.") || pkg.startsWith("com.xiaomi.systemui") ||
         pkg.startsWith("com.android.controlcenter") || pkg.startsWith("com.google.android.systemui")
     fun panel(name: String?) = name != null && panels.any { name.contains(it, ignoreCase = true) }
+    fun homeOrRecents(pkg: String, name: String?): Boolean {
+        if (panel(name)) return false
+        val launcher = pkg == "com.miui.home" || pkg == "com.mi.android.globallauncher" ||
+            pkg.startsWith("com.android.launcher") || pkg == "com.google.android.apps.nexuslauncher" ||
+            pkg == "com.sec.android.app.launcher" || pkg == "com.huawei.android.launcher"
+        val overview = name?.let { it.contains("Recents", true) || it.contains("Overview", true) } == true
+        return launcher || (overview && (system(pkg) || pkg.contains("launcher") || pkg.contains("recents")))
+    }
     fun clipOverlay(name: String?) = name != null && listOf("ClipboardOverlay", "ClipboardToast", "ClipboardListener")
         .any { name.contains(it, ignoreCase = true) }
     const val FOCUS_MS = 120L

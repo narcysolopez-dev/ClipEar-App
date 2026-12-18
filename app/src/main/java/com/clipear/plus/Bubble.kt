@@ -16,6 +16,7 @@ internal object Playback {
         onTestError?.invoke(message)
         onBubbleError?.invoke(message)
     }
+    var retry: (() -> Unit)? = null
     var replace: ((String) -> Unit)? = null
     var stop: (() -> Unit)? = null
     var listener: ((Int) -> Unit)? = null
@@ -84,7 +85,7 @@ internal class Bubble(
         panel.addView(this, dp(32), dp(32))
     }
     private val play = button(android.R.drawable.ic_media_play, "Escuchar") {
-        if (Playback.state == 0) source?.let { read(it, true) }
+        if (Playback.state == 0) Playback.retry?.invoke() ?: source?.let { read(it, true) }
         else command(ReaderService.ACTION_TOGGLE)
     }
     private val screenReader = button(R.drawable.ic_read_screen, "Leer pantalla") {
@@ -160,7 +161,7 @@ internal class Bubble(
         source = pkg
         render(Playback.state)
         panel.visibility = View.VISIBLE
-        if (shown) return
+        if (shown && (panel.isAttachedToWindow || panel.parent != null)) return
         params.type = LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         params.token = null
         shown = runCatching { wm.addView(panel, params) }.isSuccess

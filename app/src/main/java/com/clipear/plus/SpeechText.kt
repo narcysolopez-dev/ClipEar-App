@@ -1,6 +1,7 @@
 package com.clipear.plus
 
 private val keycaps = Regex("[0-9#*]\uFE0F?\u20E3")
+private val hashtags = Regex("""[#＃][\p{L}\p{M}\p{N}_]+""")
 private val faces = Regex("""(?<!\S)(?:[:;=8xX][-^']?[)(DPpOo/\\]|[xX]D|<3|\^_\^|T_T)(?!\S)""")
 private val spaces = Regex("""[\s\p{Z}\u0085]+""")
 
@@ -21,7 +22,7 @@ internal fun cleanTextForSpeech(raw: String): String {
             else -> out.appendCodePoint(cp)
         }
     }
-    return spaces.replace(out, " ").trim()
+    return spaces.replace(hashtags.replace(out, " "), " ").trim()
 }
 
 internal fun cleanSpeechLines(raw: String) =
