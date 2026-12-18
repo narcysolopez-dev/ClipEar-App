@@ -430,7 +430,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
         val toggleLabel = if (Playback.retry != null) "Reintentar" else getString(if (paused) R.string.action_resume else R.string.action_pause)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(when {
                 chunks.isEmpty() -> "Listo para leer"
@@ -453,7 +453,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             Intent(this, ReaderService::class.java).setAction(act),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), label, pi).build()
+        return Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notification), label, pi).build()
     }
 
     private fun startFg() {
