@@ -34,4 +34,35 @@ class BubbleSessionTest {
         assertTrue(CopySignals.homeOrRecents("com.android.launcher3", "Launcher"))
         assertFalse(CopySignals.homeOrRecents("com.android.systemui", "NotificationPanel"))
     }
+
+    @Test fun onlyEnabledAppsCanHostTheBubble() {
+        val apps = setOf(fb, "org.telegram.plus")
+        for (other in listOf("com.miui.home", "com.android.launcher3", "com.clipear.plus",
+                "com.android.settings", "com.android.systemui", null)) {
+            session.enter(fb)
+            assertEquals(fb, session.visiblePackage(apps::contains))
+            session.dismiss()
+            session.enter(fb)
+            assertNull(session.visiblePackage(apps::contains))
+            session.enter(other)
+            assertNull(session.visiblePackage(apps::contains))
+            session.enter(fb)
+            assertEquals(fb, session.visiblePackage(apps::contains))
+            session.enter(other)
+            assertNull(session.visiblePackage(apps::contains))
+        }
+        session.enter("org.telegram.plus")
+        assertEquals("org.telegram.plus", session.visiblePackage(apps::contains))
+        assertNull(session.visiblePackage { false })
+    }
+
+    @Test fun systemPanelsAndOverviewHaveDifferentRules() {
+        val ui = "com.android.systemui"
+        assertTrue(session.transientSystemWindow(ui, "VolumeDialog"))
+        assertTrue(session.transientSystemWindow(ui, "NotificationShade"))
+        assertTrue(session.transientSystemWindow("com.miui.notification", "ControlCenter"))
+        assertFalse(session.transientSystemWindow(ui, "RecentsActivity"))
+        assertFalse(session.transientSystemWindow("com.miui.home", "Launcher"))
+        assertFalse(session.transientSystemWindow("com.miui.securitycenter", "MainActivity"))
+    }
 }

@@ -18,11 +18,12 @@ class ClipAccessibilityService : AccessibilityService() {
 
     private val session = BubbleSession()
     private val foregroundPkg get() = session.current
-    private var overview = false
-    private val verifyReturn = Runnable {
-        val pkg = activePackage() ?: return@Runnable
-        if (overview && allowed(pkg)) enterApp(pkg)
+    private var verifyReturn: Runnable? = null
+    private fun cancelVerification() {
+        verifyReturn?.let { handler.removeCallbacks(it) }
+        verifyReturn = null
     }
+
     private var imePkgs: Set<String>? = null
 
     private val dismissed get() = session.dismissed
@@ -71,35 +72,58 @@ class ClipAccessibilityService : AccessibilityService() {
         if (key == "enabled" || key == "apps") {
             if (!Prefs.isEnabled(this)) {
                 session.reset()
+                cancelVerification()
                 cancelPending()
                 bubble.hide()
                 Playback.stop?.invoke()
-            } else if (key == "enabled") activate()
-            else refreshBubble()
+            } else {
+                if (key == "enabled") session.reset()
+                enterApp(activePackage())
+            }
         }
     }
 
-    internal fun dismissBubble() { session.dismiss(); cancelPending() }
-
-    internal fun activate() {
-        session.reset()
-        overview = false
-        handler.removeCallbacks(verifyReturn)
-        if (Prefs.isEnabled(this)) bubble.show(foregroundPkg ?: packageName)
+    internal fun dismissBubble() {
+        session.dismiss()
+        cancelPending()
+        cancelVerification()
+        bubble.hide()
     }
 
-    private fun refreshBubble() {
-        val pkg = foregroundPkg ?: return
-        if (allowed(pkg) && !dismissed && !overview) bubble.show(pkg)
-    }
-
-    private fun enterApp(pkg: String) {
-        handler.removeCallbacks(verifyReturn)
-        overview = false
+    private fun enterApp(pkg: String?) {
+        cancelVerification()
         if (foregroundPkg != pkg) cancelPending()
         session.enter(pkg)
-        refreshBubble()
-        if (allowed(pkg)) ReaderService.ensureActive(this)
+        val visible = session.visiblePackage(::allowed)
+        if (visible == null) {
+            bubble.hide()
+            return
+        }
+        bubble.show(visible)
+        ReaderService.ensureActive(this)
+    }
+
+    private fun windowChanged(pkg: String) {
+        if (!allowed(pkg)) {
+            enterApp(pkg)
+            return
+        }
+        // El evento puede preceder al cambio de raíz al salir de Recientes.
+        val root = activePackage()
+        enterApp(pkg)
+        if (root != pkg && !dismissed) {
+            verifyReturn = Runnable {
+                verifyReturn = null
+                val actual = activePackage() ?: return@Runnable
+                if (actual == pkg) refreshIfAllowed()
+                else if (CopySignals.homeOrRecents(actual, null) ||
+                    (!allowed(actual) && !isIme(actual) && !CopySignals.system(actual))) enterApp(null)
+            }.also { handler.postDelayed(it, 160) }
+        }
+    }
+
+    private fun refreshIfAllowed() {
+        session.visiblePackage(::allowed)?.let { bubble.show(it) }
     }
 
     private val bubble by lazy { Bubble(this, ::read) }
@@ -108,21 +132,17 @@ class ClipAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         connected?.takeIf { it !== this }?.disconnect()
         connected = this
-        ReaderService.releaseFallback()
         clipboard.removePrimaryClipChangedListener(clipListener)
         clipboard.addPrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, true)
         Playback.onBubbleError = bubble::error
         Playback.listener = { bubble.playback(it) }
-        val active = activePackage()
-        if (active != null && allowed(active)) enterApp(active)
-        else if (active == packageName && Prefs.isEnabled(this)) activate()
-        else if (active != null && CopySignals.homeOrRecents(active, null)) home()
+        enterApp(activePackage())
         if (Prefs.isEnabled(this)) ReaderService.ensureActive(this)
     }
 
     private fun disconnect() {
-        handler.removeCallbacks(verifyReturn)
+        cancelVerification()
         cancelPending()
         clipboard.removePrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, false)
@@ -158,36 +178,29 @@ class ClipAccessibilityService : AccessibilityService() {
         val e = event ?: return
         val pkg = e.packageName?.toString() ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        if (pkg == packageName) return
         val system = CopySignals.system(pkg)
         val className = e.className?.toString()
-        if (window && !session.acceptsWindow(pkg, className)) return
-        if (window && CopySignals.homeOrRecents(pkg, className)) {
-            home()
-            if (className?.contains("Recents", true) != true &&
-                className?.contains("Overview", true) != true) {
-                handler.postDelayed(verifyReturn, 300)
-            }
-            return
-        }
         if (system && CopySignals.clipOverlay(className)) {
             foregroundPkg?.let { copied(it) }
             return
         }
-        if (system && window && !e.text.any { COPY_NOTICE.matches(it.toString().trim().lowercase(Locale.ROOT)) }) return
-        if (!system && isIme(pkg)) return
-        val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
-        if (window && !system) {
-            if (overview) {
-                val root = activePackage()
-                if (allowed(pkg) || root == pkg) enterApp(pkg)
-                else if (root != null && allowed(root)) enterApp(root)
-                else {
-                    handler.removeCallbacks(verifyReturn)
-                    handler.postDelayed(verifyReturn, 180)
-                }
-            } else enterApp(pkg)
+        if (window) {
+            if (CopySignals.homeOrRecents(pkg, className)) {
+                enterApp(null)
+                return
+            }
+            if (isIme(pkg) || session.transientSystemWindow(pkg, className)) return
+            if (pkg == packageName && className == ClipboardTrampolineActivity::class.java.name) {
+                // Ocultar durante la captura sin invalidar la solicitud en curso.
+                cancelVerification()
+                bubble.hide()
+                return
+            }
+            if (!session.acceptsWindow(pkg, className) && activePackage() != pkg) return
+            windowChanged(pkg)
         }
+        if (pkg == packageName || (!system && isIme(pkg))) return
+        val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
         val fg = foregroundPkg ?: return
         if ((!system && pkg != fg) || dismissed || !allowed(fg)) return
 
@@ -215,14 +228,6 @@ class ClipAccessibilityService : AccessibilityService() {
             }
         }
         copied(fg)
-    }
-
-    private fun home() {
-        cancelPending()
-        session.enter(null)
-        overview = true
-        bubble.conceal()
-        handler.removeCallbacks(verifyReturn)
     }
 
     private fun copied(fg: String) {
@@ -277,8 +282,7 @@ class ClipAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     companion object {
-        internal var connected: ClipAccessibilityService? = null
-            private set
+        private var connected: ClipAccessibilityService? = null
         val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
     }
 }

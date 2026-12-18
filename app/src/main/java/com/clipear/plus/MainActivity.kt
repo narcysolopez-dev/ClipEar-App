@@ -54,7 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         sw.setOnCheckedChangeListener { _, on ->
             Prefs.setEnabled(this, on)
             status(on)
-            if (on) ReaderService.ensureActive(this, show = true)
+            if (on) ReaderService.ensureActive(this)
         }
 
         btnA11y = findViewById(R.id.btn_accessibility)
@@ -69,20 +69,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         findViewById<Button>(R.id.btn_overlay).setOnClickListener {
-            if (Settings.canDrawOverlays(this) || ClipAccessibilityService.connected != null) {
-                sw.isChecked = true
-                ReaderService.ensureActive(this, show = true)
-                return@setOnClickListener
-            }
-            awaitingOverlay = true
-            val action = Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-            try {
-                startActivity(Intent(action, android.net.Uri.parse("package:$packageName")))
-            } catch (_: android.content.ActivityNotFoundException) {
-                runCatching { startActivity(Intent(action)) }.onFailure {
-                    Toast.makeText(this, "Activa Mostrar sobre otras apps en Ajustes.", Toast.LENGTH_LONG).show()
-                }
-            }
+            sw.isChecked = true
+            if (!isAccessibilityOn()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            else ReaderService.ensureActive(this)
         }
         spinner = findViewById(R.id.spinner_voice)
         setupEngines()
@@ -132,16 +121,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private var awaitingOverlay = false
     override fun onResume() {
         super.onResume()
-        if (awaitingOverlay && Settings.canDrawOverlays(this)) {
-            findViewById<Switch>(R.id.switch_enabled).isChecked = true
-            ReaderService.ensureActive(this, show = true)
-        } else if (ClipAccessibilityService.connected != null || Settings.canDrawOverlays(this)) {
-            ReaderService.ensureActive(this)
-        }
-        awaitingOverlay = false
+        if (isAccessibilityOn()) ReaderService.ensureActive(this)
         showBubbleSummary(BubbleStyle.read(this))
         val test = findViewById<Button>(R.id.btn_test)
         Playback.onTestError = { reason ->
@@ -171,8 +153,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun refreshStatus() {
         val a11y = isAccessibilityOn()
-        findViewById<Button>(R.id.btn_overlay).text = if (a11y || Settings.canDrawOverlays(this))
-            "Burbuja flotante · Iniciar" else "Burbuja flotante · Activar"
+        findViewById<Button>(R.id.btn_overlay).text = if (a11y)
+            "Burbuja · Solo en apps permitidas" else "Burbuja flotante · Activar"
         btnA11y.setText(if (a11y) R.string.a11y_on else R.string.a11y_off)
         val notif = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

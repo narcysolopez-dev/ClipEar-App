@@ -3,7 +3,6 @@ package com.clipear.plus
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import android.view.*
 import android.view.WindowManager.LayoutParams
 import android.widget.*
@@ -30,7 +29,7 @@ internal object Playback {
 }
 
 internal class Bubble(
-    private val service: android.app.Service,
+    private val service: ClipAccessibilityService,
     private val read: (String, Boolean) -> Unit
 ) {
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -83,8 +82,7 @@ internal class Bubble(
         else command(ReaderService.ACTION_TOGGLE)
     }
     private val screenReader = button(R.drawable.ic_read_screen, "Leer pantalla") {
-        if (service is ClipAccessibilityService) service.readScreen()
-        else error("Activa Accesibilidad para leer pantalla")
+        service.readScreen()
     }.apply {
         tooltipText = "Leer pantalla"
     }
@@ -92,8 +90,7 @@ internal class Bubble(
         Playback.stop?.invoke()
     }
     private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar y detener") {
-        if (service is ClipAccessibilityService) service.dismissBubble()
-        conceal()
+        service.dismissBubble()
         Playback.stop?.invoke()
     }
 
@@ -175,8 +172,7 @@ internal class Bubble(
         }
     }
 
-    private fun attach(type: Int) {
-        params.type = type
+    private fun attach() {
         params.token = null
         try {
             wm.addView(panel, params)
@@ -193,11 +189,10 @@ internal class Bubble(
         panel.visibility = View.VISIBLE
         isBubbleAttached = panel.isAttachedToWindow || panel.parent != null
         if (isBubbleAttached) return
-        if (service is ClipAccessibilityService) attach(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-        if (!isBubbleAttached && Settings.canDrawOverlays(service)) attach(LayoutParams.TYPE_APPLICATION_OVERLAY)
+        attach()
     }
 
-    fun conceal() {
+    private fun conceal() {
         source = null
         panel.visibility = View.GONE
     }
