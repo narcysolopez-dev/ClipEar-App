@@ -137,7 +137,7 @@ internal fun setupBubbleCard(card: LinearLayout) {
                 shape = GradientDrawable.OVAL
                 setSize(dp(38), dp(38))
                 setColor(Color.parseColor(hex))
-                setStroke(dp(if (active) 4 else 1), if (active) style.ink else 0x88888888)
+                setStroke(dp(if (active) 4 else 1), if (active) style.ink else 0x88888888.toInt())
             })
         }
     }
