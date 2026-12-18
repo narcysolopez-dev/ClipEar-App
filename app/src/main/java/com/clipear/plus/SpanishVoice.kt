@@ -1,21 +1,25 @@
 package com.clipear.plus
 
-internal data class SpanishVoice(
-    val name: String, val tag: String, val network: Boolean,
-    val quality: Int, val latency: Int
-) {
-    val label get() = "$tag (${if (network) "Online" else "Local / Offline"}) — $name"
-    val us get() = tag == "es-US" || tag.startsWith("es-US-")
-}
+internal data class SpanishVoice(val name: String, val label: String)
 
-internal fun List<SpanishVoice>.prioritized() = sortedWith(
-    compareBy<SpanishVoice> { it.network }.thenByDescending { it.us }
-        .thenBy { it.tag }.thenByDescending { it.quality }.thenBy { it.latency }.thenBy { it.name }
+private val speakers = linkedMapOf(
+    "es-us-x-esd" to "Luis (EE. UU.",
+    "es-us-x-esf" to "Mateo (EE. UU.",
+    "es-es-x-eed" to "Carlos (España",
+    "es-es-x-eef" to "Pablo (España"
 )
 
-internal fun List<SpanishVoice>.candidates(saved: String): List<SpanishVoice> {
-    val local = filter { !it.network }.sortedWith(
-        compareByDescending<SpanishVoice> { it.us }.thenByDescending { it.quality }.thenBy { it.latency }
-    )
-    return (filter { it.name == saved } + local).distinctBy { it.name }
+internal fun systemVoices(installed: Collection<String>): List<SpanishVoice> {
+    val names = installed.associateBy { it.lowercase() }
+    return listOf("local" to "Local", "network" to "Online").flatMap { (suffix, mode) ->
+        speakers.mapNotNull { (prefix, speaker) ->
+            val id = names["$prefix-$suffix"] ?: return@mapNotNull null
+            SpanishVoice(id, "$speaker · $mode)")
+        }
+    }
 }
+
+internal fun List<SpanishVoice>.preferred(saved: String) =
+    firstOrNull { it.name.equals(saved, ignoreCase = true) } ?: firstOrNull()
+
+internal fun systemSpeechRate(rate: Float) = (rate * 0.85f).coerceAtLeast(0.5f)

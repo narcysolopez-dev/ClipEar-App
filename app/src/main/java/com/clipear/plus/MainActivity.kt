@@ -103,7 +103,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         // Lista mínima hasta que el motor TTS esté listo.
         spinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item, listOf(getString(R.string.voice_default))
+            this, android.R.layout.simple_spinner_item, listOf("Buscando voces…")
         )
 
         findViewById<Button>(R.id.btn_read_clip).setOnClickListener {
@@ -261,13 +261,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun populate() {
         val system = tts ?: return
-        val list = system.spanishVoices().values.options()
+        val list = systemVoices(system.spanishVoices().keys)
         populating = true
-        keys = listOf("") + list.map { it.name }
-        val fallback = list.candidates("").firstOrNull()
-        val labels = listOf("Automática · " + (fallback?.tag ?: "es-US")) + list.map { it.label }
+        keys = list.map { it.name }
+        val labels = list.map { it.label }.ifEmpty { listOf("Sin voces compatibles") }
         findViewById<TextView>(R.id.local_label).text = if (list.isEmpty())
-            "Instala una voz en español en los ajustes del sistema."
+            "Instala una voz masculina compatible de EE. UU. o España en los ajustes del sistema."
         else "Voces en español · Las voces Online requieren internet"
         spinner.isEnabled = list.isNotEmpty()
         system.configureVoice(this)

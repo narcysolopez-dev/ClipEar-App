@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import android.media.AudioTrack
@@ -287,8 +286,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (tts == null) {
             tts = TextToSpeech(this, this)
         } else if (ready) {
-            applySettings()
-            if (!paused) speakFrom(index)
+            if (applySettings() && !paused) speakFrom(index)
         }
     }
 
@@ -320,8 +318,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             }
         })
         if (online) return
-        applySettings()
-        if (!paused) speakFrom(index)
+        if (applySettings() && !paused) speakFrom(index)
     }
 
     private fun ended(id: String?) {
@@ -337,7 +334,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         return g to i
     }
 
-    private fun applySettings() { tts?.configureVoice(this) }
+    private fun applySettings(): Boolean {
+        if (tts?.configureVoice(this) == true) return true
+        endWithError("No hay una voz del sistema compatible.")
+        return false
+    }
 
     private fun speakFrom(start: Int) {
         val t = tts ?: return
@@ -529,17 +530,17 @@ internal fun TextToSpeech.spanishVoices() = voices.orEmpty()
     .filter { it.locale.language == "es" && !it.pending() }
     .associateBy { it.name }
 
-internal fun Collection<android.speech.tts.Voice>.options() = map {
-    SpanishVoice(it.name, it.locale.toLanguageTag(), it.isNetworkConnectionRequired, it.quality, it.latency)
-}.prioritized()
-
-internal fun TextToSpeech.configureVoice(context: Context) {
-    setSpeechRate(Prefs.rate(context))
-    setPitch(Prefs.pitch(context))
+internal fun TextToSpeech.configureVoice(context: Context): Boolean {
     val available = spanishVoices()
-    for (candidate in available.values.options().candidates(Prefs.voice(context))) {
-        if (setVoice(available.getValue(candidate.name)) == TextToSpeech.SUCCESS) return
+    val options = systemVoices(available.keys)
+    val saved = Prefs.voice(context)
+    val selected = options.preferred(saved) ?: return false
+    for (candidate in listOf(selected) + options.filterNot { it == selected }) {
+        if (setVoice(available.getValue(candidate.name)) != TextToSpeech.SUCCESS) continue
+        if (candidate.name != saved) Prefs.setVoice(context, candidate.name)
+        setSpeechRate(systemSpeechRate(Prefs.rate(context)))
+        setPitch(Prefs.pitch(context))
+        return true
     }
-    if (setLanguage(Locale("es", "US")) < 0)
-        android.util.Log.w("ClipEar", "Faltan datos de voz es-US")
+    return false
 }
