@@ -137,12 +137,12 @@
                 android:layout_height="48dp" />
         </LinearLayout>
         <TextView android:id="@+id/local_label" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Voz local · Español (Estados Unidos)" />
+            android:layout_height="wrap_content" android:text="Voces en español del sistema" />
 
         <Spinner
             android:id="@+id/spinner_voice"
             android:layout_width="match_parent"
-            android:layout_height="48dp" />
+            android:layout_height="wrap_content" />
 
         <TextView
             android:id="@+id/label_speed"

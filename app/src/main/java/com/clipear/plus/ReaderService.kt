@@ -436,7 +436,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 paused -> getString(R.string.notif_paused)
                 translating || online && preparing -> "Preparando audio…"
                 online -> voiceLabel()
-                else -> "Voz offline · Español (EE. UU.)"
+                else -> "Voz del sistema · Español"
             })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -525,18 +525,21 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 internal fun android.speech.tts.Voice.pending() =
     features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
 
-internal fun TextToSpeech.offlineSpanish() = voices.orEmpty()
-    .filter { it.locale.language == "es" && it.locale.country == "US" && !it.isNetworkConnectionRequired && !it.pending() }
-    .sortedWith(compareBy({ !it.locale.country.equals("US", true) }, { it.name }))
+internal fun TextToSpeech.spanishVoices() = voices.orEmpty()
+    .filter { it.locale.language == "es" && !it.pending() }
+    .associateBy { it.name }
+
+internal fun Collection<android.speech.tts.Voice>.options() = map {
+    SpanishVoice(it.name, it.locale.toLanguageTag(), it.isNetworkConnectionRequired, it.quality, it.latency)
+}.prioritized()
 
 internal fun TextToSpeech.configureVoice(context: Context) {
     setSpeechRate(Prefs.rate(context))
     setPitch(Prefs.pitch(context))
-    val saved = Prefs.voice(context)
-    val list = offlineSpanish()
-    val selected = list.firstOrNull { it.locale.country == "US" && it.name == saved }
-    if (selected != null && setVoice(selected) == TextToSpeech.SUCCESS) return
-    for (v in list) if (setVoice(v) == TextToSpeech.SUCCESS) return
+    val available = spanishVoices()
+    for (candidate in available.values.options().candidates(Prefs.voice(context))) {
+        if (setVoice(available.getValue(candidate.name)) == TextToSpeech.SUCCESS) return
+    }
     if (setLanguage(Locale("es", "US")) < 0)
         android.util.Log.w("ClipEar", "Faltan datos de voz es-US")
 }

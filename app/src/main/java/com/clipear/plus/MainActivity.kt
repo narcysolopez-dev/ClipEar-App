@@ -96,7 +96,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (populating || pos !in keys.indices) return
-                Prefs.setVoice(this@MainActivity, keys[pos])
+                saveSystemVoice(pos)
             }
 
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -238,7 +238,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         display(Prefs.engine(this))
         choices(findViewById(R.id.motor), listOf("Microsoft Edge TTS (Online — sin API Key)",
-            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)", "Kokoro TTS (Online — sin clave)"),
+            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline / Online)", "Kokoro TTS (Online — sin clave)"),
             engines.indexOf(Prefs.engine(this))) {
             Prefs.setEngine(this, engines[it])
             display(engines[it])
@@ -252,20 +252,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun saveSystemVoice(pos: Int) {
+        val name = keys.getOrNull(pos) ?: return
+        if (name == Prefs.voice(this)) return
+        Prefs.setVoice(this, name)
+        tts?.configureVoice(this)
+    }
+
     private fun populate() {
-        val list = tts?.offlineSpanish().orEmpty().filter { it.locale.country.equals("US", true) }
+        val system = tts ?: return
+        val list = system.spanishVoices().values.options()
         populating = true
-        keys = list.map { it.name }
-        val labels = keys.ifEmpty { listOf("Instala una voz sin conexión de Español (EE. UU.).") }
-        spinner.isEnabled = keys.isNotEmpty()
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
-            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        keys = listOf("") + list.map { it.name }
+        val fallback = list.candidates("").firstOrNull()
+        val labels = listOf("Automática · " + (fallback?.tag ?: "es-US")) + list.map { it.label }
+        findViewById<TextView>(R.id.local_label).text = if (list.isEmpty())
+            "Instala una voz en español en los ajustes del sistema."
+        else "Voces en español · Las voces Online requieren internet"
+        spinner.isEnabled = list.isNotEmpty()
+        system.configureVoice(this)
+        spinner.adapter = ArrayAdapter(this, R.layout.system_voice_row, labels).also {
+            it.setDropDownViewResource(R.layout.system_voice_row)
         }
         spinner.setSelection(keys.indexOf(Prefs.voice(this)).coerceAtLeast(0), false)
         spinner.post { populating = false }
     }
 
     private fun syncVoice() {
+        if (ready && !populating && spinner.isEnabled) saveSystemVoice(spinner.selectedItemPosition)
         Kokoro.voices.getOrNull(findViewById<Spinner>(R.id.kokoro_voice).selectedItemPosition)?.let {
             Prefs.setKokoroVoice(this, it)
         }
