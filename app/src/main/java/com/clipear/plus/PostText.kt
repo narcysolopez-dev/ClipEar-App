@@ -15,7 +15,7 @@ private val labels = setOf("califica esta traduccion", "rate this translation", 
     "siguiendo", "mas informacion", "ver mas", "ver menos", "ocultar", "mostrar mas",
     "responder", "mostrar mas comentarios", "like", "comment", "share", "follow", "following",
     "see more", "show more", "see original", "publico", "public", "more options")
-private val trailingAction = Regex("""(?iu)(?:\s+|…+|\.{3})(?:ver m[aá]s|mostrar m[aá]s|ver original|califica esta traducci[oó]n|rate this translation|see more)\s*$""")
+private val trailingAction = Regex("""(?iu)(?:\s+|…+\s*|\.{3}\s*)(?:ver m[aá]s|mostrar m[aá]s|ver original|califica esta traducci[oó]n|rate this translation|see more)\s*$""")
 
 private fun key(text: String) = accents.replace(
     Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD), ""
