@@ -96,7 +96,7 @@ internal class Bubble(
 
     init {
         stop.setImageDrawable(GradientDrawable().apply {
-            setSize(dp(17), dp(17))
+            setSize(dp(26), dp(26))
             cornerRadius = dp(3).toFloat()
             setColor(-1)
         })
@@ -144,9 +144,10 @@ internal class Bubble(
         errorLabel.maxWidth = maxOf(1, extra)
         val buttons = listOf(play, screenReader, stop, close)
         val units = 12 + SCREEN_DP + BUTTON_DP * buttons.count { it !== screenReader && it.visibility != View.GONE } +
-            if (loading.visibility == View.VISIBLE) 32 else 0
+            (if (stop.visibility == View.VISIBLE) STOP_GAP_DP else 0) +
+            (if (loading.visibility == View.VISIBLE) 32 else 0)
         val px = minOf(metrics.density * style.size / 100f, (width - extra - dp(4)).toFloat() / units)
-        style.paint(panel, buttons, px)
+        style.paint(panel, buttons, px, stop)
         val side = (32 * px).toInt()
         loading.layoutParams = LinearLayout.LayoutParams(side, side)
         loading.indeterminateTintList = android.content.res.ColorStateList.valueOf(style.ink)

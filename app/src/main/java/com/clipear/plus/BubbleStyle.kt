@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
 
 internal const val BUTTON_DP = 48
 internal const val SCREEN_DP = 54
+internal const val STOP_GAP_DP = (SCREEN_DP - BUTTON_DP) / 2
 internal const val CAPSULE_HEIGHT_DP = SCREEN_DP + 12
 
 internal const val BUBBLE_COLUMNS = 4
@@ -70,7 +71,7 @@ internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 
 
     val ink get() = bubbleInk(Color.parseColor(hex))
 
-    fun paint(panel: LinearLayout, buttons: List<ImageButton>, px: Float) {
+    fun paint(panel: LinearLayout, buttons: List<ImageButton>, px: Float, stop: ImageButton? = null) {
         val color = Color.parseColor(hex)
         val pad = (6 * px).toInt()
         panel.alpha = opacity / 100f
@@ -82,16 +83,24 @@ internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 
         }
         buttons.forEachIndexed { index, button ->
             val side = ((if (index == 1) SCREEN_DP else BUTTON_DP) * px).toInt()
-            button.layoutParams = LinearLayout.LayoutParams(side, side)
+            button.layoutParams = LinearLayout.LayoutParams(side, side).apply {
+                // Mantener 51 dp entre centros también cuando aparece Detener.
+                if (button === stop) marginEnd = (STOP_GAP_DP * px).toInt()
+            }
             button.scaleType = ImageView.ScaleType.FIT_CENTER
-            // Play de 22 dp, lectura de 30 dp y controles restantes de 24 dp.
-            val inset = ((if (index == 0) 13 else 12) * px).roundToInt()
+            val insetDp = when {
+                index == 0 -> 14 // Play y Pausa de 20 dp
+                index == 1 -> 11 // Leer pantalla de 32 dp
+                button === stop -> 11 // Detener de 26 dp
+                else -> 12 // Cerrar de 24 dp
+            }
+            val inset = (insetDp * px).roundToInt()
             button.setColorFilter(ink)
             if (index == 0) button.background = InsetDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.TRANSPARENT)
                 setStroke(maxOf(1, (2 * px).roundToInt()), ink)
-            }, (3 * px).roundToInt())
+            }, (5 * px).roundToInt())
             button.setPadding(inset, inset, inset, inset)
         }
     }
