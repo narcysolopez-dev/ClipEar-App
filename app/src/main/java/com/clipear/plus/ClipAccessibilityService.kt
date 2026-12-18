@@ -61,6 +61,7 @@ class ClipAccessibilityService : AccessibilityService() {
         copied(fg)
     }
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key?.startsWith("bubble_") == true) bubble.refreshStyle()
         if (key == "enabled" || key == "apps") {
             if (!Prefs.isEnabled(this)) {
                 dismissed = false

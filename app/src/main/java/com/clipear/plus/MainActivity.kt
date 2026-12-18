@@ -39,6 +39,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setupBubbleCard(findViewById(R.id.bubble_card))
 
         val sw = findViewById<Switch>(R.id.switch_enabled)
         sw.isChecked = Prefs.isEnabled(this)

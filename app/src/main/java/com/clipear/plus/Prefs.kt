@@ -36,7 +36,7 @@ object Prefs {
 
     private val DEFAULT_APPS = setOf("com.facebook.katana", "com.facebook.lite")
 
-    private fun sp(c: Context): SharedPreferences =
+    internal fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun isEnabled(c: Context) = sp(c).getBoolean(K_ENABLED, true)

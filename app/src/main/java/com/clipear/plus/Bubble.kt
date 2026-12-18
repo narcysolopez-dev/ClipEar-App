@@ -43,11 +43,6 @@ internal class Bubble(
         y = dp(180)
     }
     private val panel = LinearLayout(service).apply {
-        background = GradientDrawable().apply {
-            setColor(0xFF201F2C.toInt())
-            cornerRadius = dp(28).toFloat()
-            setStroke(dp(1), 0xFF635B79.toInt())
-        }
         elevation = dp(5).toFloat()
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -70,11 +65,12 @@ internal class Bubble(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         panel.addView(this)
     }
-    private val clearError = Runnable { errorLabel.visibility = View.GONE }
+    private val clearError = Runnable { errorLabel.visibility = View.GONE; refreshStyle() }
     fun error(message: String) {
         if (!shown || panel.visibility != View.VISIBLE) return
         errorLabel.text = message
         errorLabel.visibility = View.VISIBLE
+        refreshStyle()
         panel.removeCallbacks(clearError)
         panel.postDelayed(clearError, 5000)
     }
@@ -104,19 +100,12 @@ internal class Bubble(
     }
 
     init {
-        play.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFFCDBDFF.toInt())
-        }
-        play.setColorFilter(0xFF29165E.toInt())
-        stop.setColorFilter(0xFFFFA8B1.toInt())
-        close.setColorFilter(0xFFD9D5E6.toInt())
         stop.setImageDrawable(GradientDrawable().apply {
             setSize(dp(17), dp(17))
             cornerRadius = dp(3).toFloat()
             setColor(-1)
         })
-        stop.scaleType = ImageView.ScaleType.CENTER
+        refreshStyle()
         var x = 0f
         var y = 0f
         var left = 0
@@ -150,6 +139,28 @@ internal class Bubble(
             true
         }
         for (v in listOf(play, screenReader, stop, close, panel)) v.setOnTouchListener(drag)
+    }
+
+    fun refreshStyle() {
+        val metrics = service.resources.displayMetrics
+        val style = BubbleStyle.read(service)
+        val width = metrics.widthPixels
+        val extra = if (errorLabel.visibility == View.VISIBLE) minOf(dp(126), width / 3) else 0
+        errorLabel.maxWidth = maxOf(1, extra)
+        val buttons = listOf(play, screenReader, stop, close)
+        val units = 12 + 48 * buttons.count { it.visibility != View.GONE } +
+            if (loading.visibility == View.VISIBLE) 32 else 0
+        val px = minOf(metrics.density * style.size / 100f, (width - extra - dp(4)).toFloat() / units)
+        style.paint(panel, buttons, px)
+        val side = (32 * px).toInt()
+        loading.layoutParams = LinearLayout.LayoutParams(side, side)
+        loading.indeterminateTintList = android.content.res.ColorStateList.valueOf(-1)
+        errorLabel.setTextColor(-1)
+        if (shown && panel.isAttachedToWindow) {
+            params.x = params.x.coerceIn(0, maxOf(0, width - extra - (units * px).toInt() - dp(4)))
+            params.y = params.y.coerceIn(0, maxOf(0, metrics.heightPixels - (60 * px).toInt()))
+            runCatching { wm.updateViewLayout(panel, params) }
+        }
     }
 
     private fun command(action: String) {
@@ -188,6 +199,7 @@ internal class Bubble(
         play.setImageResource(if (state == 1 || state == 3) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
         play.contentDescription = when (state) { 1, 3 -> "Pausar"; 2 -> "Reanudar"; else -> "Escuchar" }
         stop.visibility = if (state == 0) View.GONE else View.VISIBLE
+        refreshStyle()
     }
 
     fun hide() {
