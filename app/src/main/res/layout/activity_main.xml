@@ -128,14 +128,6 @@
             <Spinner android:id="@+id/capcut_voice" android:layout_width="match_parent" android:layout_height="48dp" />
 
         </LinearLayout>
-        <LinearLayout android:id="@+id/stream_panel" android:orientation="vertical"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textColor="?attr/colorOnSurfaceVariant"
-                android:text="StreamElements recibe el texto de la lectura en la URL de la solicitud. Evita contenido privado." />
-            <Spinner android:id="@+id/stream_voice" android:layout_width="match_parent"
-                android:layout_height="48dp" />
-        </LinearLayout>
         <TextView android:id="@+id/local_label" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:text="Voz local · Español (Estados Unidos)" />
 

@@ -88,12 +88,12 @@ object Prefs {
     const val EDGE = 0
     const val CAPCUT = 1
     const val LOCAL = 2
-    const val STREAM_ELEMENTS = 3
-    fun streamVoice(c: Context) = sp(c).getString("stream_voice", null)
-        ?.takeIf { it in StreamElements.voices } ?: StreamElements.voices.first()
-    fun setStreamVoice(c: Context, voice: String) =
-        sp(c).edit().putString("stream_voice", voice).apply()
     fun online(c: Context) = engine(c) == EDGE
+    internal fun supportedEngine(id: Int) = when (id) {
+        EDGE, CAPCUT, LOCAL -> id
+        else -> EDGE
+    }
+
     fun engine(c: Context): Int {
         val prefs = sp(c)
         if (!prefs.contains("capcut_migrated")) {
@@ -106,9 +106,14 @@ object Prefs {
                 deleteEntry("clipear.ai.studio")
             } }
         }
-        return prefs.getInt("engine", if (prefs.getBoolean("edge_online", true)) EDGE else LOCAL)
+        val saved = prefs.getInt("engine", if (prefs.getBoolean("edge_online", true)) EDGE else LOCAL)
+        val selected = supportedEngine(saved)
+        if (saved != selected || prefs.contains("stream_voice")) {
+            prefs.edit().putInt("engine", selected).remove("stream_voice").apply()
+        }
+        return selected
     }
-    fun setEngine(c: Context, id: Int) = sp(c).edit().putInt("engine", id).apply()
+    fun setEngine(c: Context, id: Int) = sp(c).edit().putInt("engine", supportedEngine(id)).apply()
     fun capcutVoice(c: Context) = sp(c).getString("capcut_voice", null)
         ?.takeIf { it in CapCutProtocol.voices } ?: CapCutProtocol.voices.first()
     fun setCapCutVoice(c: Context, voice: String) = sp(c).edit().putString("capcut_voice", voice).apply()

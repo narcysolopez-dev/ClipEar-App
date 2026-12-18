@@ -57,10 +57,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
-    private var streamElements = false
     private var capcut = false
-    private val mp3Requests = mutableSetOf<Mp3Speech>()
-    private fun voiceLabel() = if (streamElements) "StreamElements · $choice" else if (capcut) "CapCut / TikTok" else "Edge · " + EdgeProtocol.name(choice)
+    private val capRequests = mutableSetOf<CapCutStream>()
+    private fun voiceLabel() = if (capcut) "CapCut / TikTok" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
     private var translation: Job? = null
@@ -73,10 +72,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         online = false
         preparing = false
         streamJob?.cancel()
-        streamElements = false
         capcut = false
-        mp3Requests.toList().forEach { runCatching { it.cancel() } }
-        mp3Requests.clear()
+        capRequests.toList().forEach { runCatching { it.cancel() } }
+        capRequests.clear()
         requests.toList().forEach { runCatching { it.cancel() } }
         requests.clear()
         streamJob = null
@@ -117,12 +115,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun synthesize(text: String, engine: Int) {
-        streamElements = engine == Prefs.STREAM_ELEMENTS
         capcut = engine == Prefs.CAPCUT
         online = engine != Prefs.LOCAL
         preparing = online
-        choice = if (streamElements) Prefs.streamVoice(this) else if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
-        chunks = if (streamElements) StreamElements.chunks(text) else if (capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
+        choice = if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
+        chunks = if (capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
         gen++
@@ -130,7 +127,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         when (engine) {
             Prefs.EDGE -> playStream()
-            Prefs.CAPCUT, Prefs.STREAM_ELEMENTS -> playStream()
+            Prefs.CAPCUT -> playStream()
             else -> local()
         }
     }
@@ -138,18 +135,14 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
     private fun CoroutineScope.requestPart(position: Int): Channel<PcmBlock> {
         val pipe = Channel<PcmBlock>(8)
-        val task = if (capcut || streamElements) null else EdgeSpeech.Call().also { requests.add(it) }
-        val mp3 = when {
-            streamElements -> StreamElements()
-            capcut -> CapCutStream()
-            else -> null
-        }?.also { mp3Requests.add(it) }
+        val task = if (capcut) null else EdgeSpeech.Call().also { requests.add(it) }
+        val cap = if (capcut) CapCutStream().also { capRequests.add(it) } else null
         val text = chunks[position]
         val voice = choice
         launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (mp3 != null) mp3.stream(text, voice) { pipe.send(it) }
+                    if (cap != null) cap.stream(text, voice) { pipe.send(it) }
                     else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(PcmBlock(it)) }
                 }
                 pipe.close()
@@ -157,7 +150,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 pipe.close(e)
             } finally {
                 task?.let { requests.remove(it) }
-                mp3?.let { mp3Requests.remove(it) }
+                cap?.let { capRequests.remove(it) }
             }
         }
         return pipe
@@ -217,7 +210,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                             if (preparing) {
                                 if (audio.playState != AudioTrack.PLAYSTATE_PLAYING) audio.play()
                                 preparing = false
-                                if ((capcut || streamElements) && position == 0 && first) runCatching {
+                                if (capcut && position == 0 && first) runCatching {
                                     audio.playbackParams = android.media.PlaybackParams()
                                         .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
                                 }
@@ -241,13 +234,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                endWithError(if (streamElements) {
-                    when (e) {
-                        is StreamElements.Failure -> e.message.orEmpty()
-                        is java.io.InterruptedIOException -> "StreamElements tardó demasiado"
-                        else -> "StreamElements no disponible (${e.javaClass.simpleName})"
-                    }
-                } else when (e) {
+                endWithError(when (e) {
                     is CapCutStream.Failure -> e.reason
                     is java.io.IOException -> if (capcut) "Error de conexión con CapCut (${e.javaClass.simpleName})" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
@@ -271,7 +258,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun endWithError(reason: String) {
-        android.util.Log.e(if (streamElements) "ClipEarStreamElements" else if (capcut) "ClipEarCapCut" else "ClipEar", reason)
+        android.util.Log.e(if (capcut) "ClipEarCapCut" else "ClipEar", reason)
         val pendingText = chunks.drop(index).joinToString("\n")
         gen++
         cancelAudio()
