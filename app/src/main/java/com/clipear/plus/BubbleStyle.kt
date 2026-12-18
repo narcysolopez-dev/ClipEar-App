@@ -10,7 +10,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import kotlin.math.roundToInt
 
+internal const val BUBBLE_COLUMNS = 5
 internal val bubbleColors = linkedMapOf(
+    "#252728" to "Gris oscuro carbón",
     "#000000" to "Negro",
     "#FFFFFF" to "Blanco",
     "#FF0000" to "Rojo puro",
@@ -51,7 +53,7 @@ private const val COLOR = "bubble_color_hex"
 private const val OPACITY = "bubble_opacity"
 private const val SIZE = "bubble_size"
 
-internal data class BubbleStyle(val hex: String = "#9900FF", val opacity: Int = 95, val size: Int = 100) {
+internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 95, val size: Int = 100) {
     companion object {
         fun read(context: Context): BubbleStyle {
             val prefs = Prefs.sp(context)
@@ -114,7 +116,7 @@ internal fun setupBubbleCard(card: LinearLayout) {
     }, -1, dp(108))
     fun label(title: String) = TextView(ctx).apply { text = title; textSize = 15f }
     card.addView(label("Color de la burbuja"))
-    val swatches = bubbleColors.values.chunked(8).flatMap { names ->
+    val swatches = bubbleColors.values.chunked(BUBBLE_COLUMNS).flatMap { names ->
         val row = LinearLayout(ctx)
         card.addView(row, -1, dp(48))
         names.map { name ->
