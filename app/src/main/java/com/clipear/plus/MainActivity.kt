@@ -206,51 +206,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             EdgeProtocol.voices.indexOf(Prefs.edgeVoice(this)).coerceAtLeast(0)) {
             Prefs.setEdgeVoice(this, EdgeProtocol.voices[it])
         }
-        setupGemini()
+        setupCapCut()
         fun display(id: Int) {
             findViewById<View>(R.id.edge_panel).visibility = if (id == Prefs.EDGE) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.gemini_panel).visibility = if (id == Prefs.GEMINI) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.capcut_panel).visibility = if (id == Prefs.CAPCUT) View.VISIBLE else View.GONE
             spinner.visibility = if (id == Prefs.LOCAL) View.VISIBLE else View.GONE
             findViewById<View>(R.id.local_label).visibility = spinner.visibility
         }
         display(Prefs.engine(this))
         choices(findViewById(R.id.motor), listOf("Microsoft Edge TTS (Online — sin API Key)",
-            "Gemini TTS (Online — API Key de AI Studio)", "Voz del sistema (Offline — Español EE. UU.)"),
+            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)"),
             Prefs.engine(this)) {
             Prefs.setEngine(this, it)
             display(it)
         }
     }
 
-    private fun setupGemini() {
-        val key = findViewById<android.widget.EditText>(R.id.studio_key)
-        val action = findViewById<Button>(R.id.key_action)
-        fun refresh() {
-            val saved = Prefs.cipher(this) != null
-            key.hint = if (saved) "Clave guardada ••••" else "Clave de AI Studio"
-            action.text = if (saved && key.text.isBlank()) "Borrar" else "Guardar"
-            action.isEnabled = saved || key.text.isNotBlank()
-        }
-        key.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) = refresh()
-        })
-        refresh()
-        action.setOnClickListener {
-            val value = key.text.toString().trim()
-            try {
-                Prefs.saveCipher(this, if (value.isEmpty()) null else GeminiKey.encrypt(value))
-                key.text.clear()
-                refresh()
-                Toast.makeText(this, if (value.isEmpty()) "Clave eliminada" else "Clave guardada", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this, "No se pudo proteger la clave.", Toast.LENGTH_LONG).show()
-            }
-        }
-        choices(findViewById(R.id.gemini_voice), GeminiProtocol.labels,
-            GeminiProtocol.voices.indexOf(Prefs.geminiVoice(this))) {
-            Prefs.setGeminiVoice(this, GeminiProtocol.voices[it])
+    private fun setupCapCut() {
+        choices(findViewById(R.id.capcut_voice), CapCutProtocol.labels,
+            CapCutProtocol.voices.indexOf(Prefs.capcutVoice(this))) {
+            Prefs.setCapCutVoice(this, CapCutProtocol.voices[it])
         }
     }
 
@@ -268,8 +243,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun syncVoice() {
-        GeminiProtocol.voices.getOrNull(findViewById<Spinner>(R.id.gemini_voice).selectedItemPosition)?.let {
-            Prefs.setGeminiVoice(this, it)
+        CapCutProtocol.voices.getOrNull(findViewById<Spinner>(R.id.capcut_voice).selectedItemPosition)?.let {
+            Prefs.setCapCutVoice(this, it)
         }
         val selected = findViewById<Spinner>(R.id.edge_voice).selectedItemPosition
         EdgeProtocol.voices.getOrNull(selected)?.let { Prefs.setEdgeVoice(this, it) }

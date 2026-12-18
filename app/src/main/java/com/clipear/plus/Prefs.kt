@@ -86,25 +86,27 @@ object Prefs {
     }
     fun option(c: Context, key: String, value: Boolean) = sp(c).edit().putBoolean(key, value).apply()
     const val EDGE = 0
-    const val GEMINI = 1
+    const val CAPCUT = 1
     const val LOCAL = 2
     fun online(c: Context) = engine(c) == EDGE
     fun engine(c: Context): Int {
         val prefs = sp(c)
-        if (!prefs.contains("ai_migrated")) {
+        if (!prefs.contains("capcut_migrated")) {
             val edit = prefs.edit().remove("cloud_cipher").remove("cloud_list").remove("cloud_voice")
                 .remove("api_cipher").remove("gemini_voice").remove("online").remove("auto")
-            if (prefs.getInt("engine", EDGE) == GEMINI) edit.putInt("engine", EDGE)
-            edit.putBoolean("ai_migrated", true).apply()
+            if (prefs.getInt("engine", EDGE) == CAPCUT) edit.putInt("engine", EDGE)
+            edit.remove("studio_key").remove("studio_voice").putBoolean("capcut_migrated", true).apply()
+            runCatching { java.security.KeyStore.getInstance("AndroidKeyStore").apply {
+                load(null)
+                deleteEntry("clipear.ai.studio")
+            } }
         }
         return prefs.getInt("engine", if (prefs.getBoolean("edge_online", true)) EDGE else LOCAL)
     }
     fun setEngine(c: Context, id: Int) = sp(c).edit().putInt("engine", id).apply()
-    fun cipher(c: Context) = sp(c).getString("studio_key", null)
-    fun saveCipher(c: Context, value: String?) = sp(c).edit().putString("studio_key", value).apply()
-    fun geminiVoice(c: Context) = sp(c).getString("studio_voice", null)
-        ?.takeIf { it in GeminiProtocol.voices } ?: GeminiProtocol.voices.first()
-    fun setGeminiVoice(c: Context, voice: String) = sp(c).edit().putString("studio_voice", voice).apply()
+    fun capcutVoice(c: Context) = sp(c).getString("capcut_voice", null)
+        ?.takeIf { it in CapCutProtocol.voices } ?: CapCutProtocol.voices.first()
+    fun setCapCutVoice(c: Context, voice: String) = sp(c).edit().putString("capcut_voice", voice).apply()
     fun edgeVoice(c: Context): String {
         val saved = sp(c).getString("edge_voice", null)
         val voice = EdgeProtocol.validVoice(saved)

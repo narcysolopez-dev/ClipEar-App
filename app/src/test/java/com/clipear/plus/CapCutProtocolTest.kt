@@ -4,20 +4,21 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-class GeminiProtocolTest {
-    @Test fun selectedVoice() {
-        assertEquals("Orus", GeminiProtocol.voices.first())
-        for (voice in GeminiProtocol.voices) {
-            val request = JSONObject(GeminiProtocol.request("Texto", voice))
-            val config = request.getJSONObject("generationConfig")
-            assertEquals("AUDIO", config.getJSONArray("responseModalities").getString(0))
-            assertEquals(voice, config.getJSONObject("speechConfig").getJSONObject("voiceConfig")
-                .getJSONObject("prebuiltVoiceConfig").getString("voiceName"))
+class CapCutProtocolTest {
+    @Test fun chunksAndAudio() {
+        val phrase = "Esta es una oración de prueba. ".repeat(60).trim()
+        val parts = CapCutProtocol.chunks(phrase)
+        assertEquals(phrase, parts.joinToString(" "))
+        assertTrue(parts.all { it.length <= 230 })
+        assertTrue(CapCutProtocol.chunks("x".repeat(501)).all { it.length <= 230 })
+        assertTrue(runCatching { CapCutProtocol.audio("""{"success":false}""") }.isFailure)
+    }
+    @Test fun publicVoiceProbe() {
+        for (id in CapCutProtocol.voices) {
+            val audio = runCatching { CapCutStream().download("Hola, esto es una prueba.", id) }
+            println("CapCut probe $id: " + (audio.getOrNull()?.size ?: audio.exceptionOrNull()?.message))
         }
     }
-
-    private fun parse(mime: String, data: String) = GeminiProtocol.parse(
-        """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"$mime","data":"$data"}}]}}]}""")
 
     @Test fun cleanupOnlyForOriginalCopy() {
         assertTrue(sameCopy(10, "Hola", 10, "Hola"))
@@ -25,25 +26,6 @@ class GeminiProtocolTest {
         assertFalse(sameCopy(10, "Hola", 10, "Nuevo"))
         assertFalse(sameCopy(10, "Hola", 10, null))
         assertFalse(sameCopy(10, "", 10, ""))
-    }
-
-    @Test fun pcm() {
-        val audio = parse("audio/L16;codec=pcm;rate=22050", "AQI=")
-        assertEquals(22050, audio.rate)
-        assertArrayEquals(byteArrayOf(1, 2), audio.bytes)
-        assertEquals(24000, parse("audio/pcm", "AQI=").rate)
-        assertTrue(runCatching { parse("audio/L16", "AQ==") }.isFailure)
-        assertTrue(runCatching { GeminiProtocol.parse("{}") }.isFailure)
-    }
-
-    @Test fun wav() {
-        val wav = java.nio.ByteBuffer.allocate(48).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            .put("RIFF".toByteArray()).putInt(40).put("WAVEfmt ".toByteArray()).putInt(16)
-            .putShort(1).putShort(1).putInt(24000).putInt(48000).putShort(2).putShort(16)
-            .put("data".toByteArray()).putInt(4).putInt(1).array()
-        val audio = parse("audio/wav", java.util.Base64.getEncoder().encodeToString(wav))
-        assertEquals(24000, audio.rate)
-        assertArrayEquals(byteArrayOf(1,0,0,0), audio.bytes)
     }
 
     @Test fun screenText() {

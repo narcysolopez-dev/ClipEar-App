@@ -57,9 +57,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
-    private var gemini = false
-    private val aiRequests = mutableSetOf<GeminiStream>()
-    private fun voiceLabel() = if (gemini) "Gemini · $choice" else "Edge · " + EdgeProtocol.name(choice)
+    private var capcut = false
+    private val capRequests = mutableSetOf<CapCutStream>()
+    private fun voiceLabel() = if (capcut) "CapCut / TikTok" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
     private var translation: Job? = null
@@ -72,9 +72,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         online = false
         preparing = false
         streamJob?.cancel()
-        gemini = false
-        aiRequests.toList().forEach { runCatching { it.cancel() } }
-        aiRequests.clear()
+        capcut = false
+        capRequests.toList().forEach { runCatching { it.cancel() } }
+        capRequests.clear()
         requests.toList().forEach { runCatching { it.cancel() } }
         requests.clear()
         streamJob = null
@@ -115,11 +115,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun synthesize(text: String, engine: Int) {
-        gemini = engine == Prefs.GEMINI
+        capcut = engine == Prefs.CAPCUT
         online = engine != Prefs.LOCAL
         preparing = online
-        choice = if (gemini) Prefs.geminiVoice(this) else Prefs.edgeVoice(this)
-        chunks = if (gemini) speechChunks(text, 76) else if (online) speechChunks(text) else split(text, 3000)
+        choice = if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
+        chunks = if (capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
         gen++
@@ -127,13 +127,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         when (engine) {
             Prefs.EDGE -> playStream()
-            Prefs.GEMINI -> {
-                if (Prefs.cipher(this) == null) {
-                    endWithError("Falta la clave de AI Studio")
-                    return
-                }
-                playStream()
-            }
+            Prefs.CAPCUT -> playStream()
             else -> local()
         }
     }
@@ -141,14 +135,14 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
     private fun CoroutineScope.requestPart(position: Int): Channel<PcmBlock> {
         val pipe = Channel<PcmBlock>(8)
-        val task = if (gemini) null else EdgeSpeech.Call().also { requests.add(it) }
-        val ai = if (gemini) GeminiStream().also { aiRequests.add(it) } else null
+        val task = if (capcut) null else EdgeSpeech.Call().also { requests.add(it) }
+        val cap = if (capcut) CapCutStream().also { capRequests.add(it) } else null
         val text = chunks[position]
         val voice = choice
         launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (ai != null) ai.stream(applicationContext, text, voice) { pipe.send(it) }
+                    if (cap != null) cap.stream(text, voice) { pipe.send(it) }
                     else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(PcmBlock(it)) }
                 }
                 pipe.close()
@@ -156,7 +150,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 pipe.close(e)
             } finally {
                 task?.let { requests.remove(it) }
-                ai?.let { aiRequests.remove(it) }
+                cap?.let { capRequests.remove(it) }
             }
         }
         return pipe
@@ -216,7 +210,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                             if (preparing) {
                                 if (audio.playState != AudioTrack.PLAYSTATE_PLAYING) audio.play()
                                 preparing = false
-                                if (gemini && position == 0 && first) runCatching {
+                                if (capcut && position == 0 && first) runCatching {
                                     audio.playbackParams = android.media.PlaybackParams()
                                         .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
                                 }
@@ -241,10 +235,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             } catch (e: Exception) {
                 ensureActive()
                 endWithError(when (e) {
-                    is GeminiStream.Failure -> e.reason
-                    is java.io.IOException -> if (gemini) "Error de conexión con Gemini (${e.javaClass.simpleName})" else e.message ?: "Error de conexión"
+                    is CapCutStream.Failure -> e.reason
+                    is java.io.IOException -> if (capcut) "Error de conexión con CapCut (${e.javaClass.simpleName})" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
-                    else -> if (gemini) "Audio de Gemini no disponible" else "Audio de Edge no disponible"
+                    else -> if (capcut) "Audio de CapCut no disponible" else "Audio de Edge no disponible"
                 })
             }
         }
@@ -264,7 +258,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun endWithError(reason: String) {
-        android.util.Log.e(if (gemini) "ClipEarGemini" else "ClipEar", reason)
+        android.util.Log.e(if (capcut) "ClipEarCapCut" else "ClipEar", reason)
         val pendingText = chunks.drop(index).joinToString("\n")
         gen++
         cancelAudio()
