@@ -1,7 +1,7 @@
 package com.clipear.plus
 
 private val keycaps = Regex("[0-9#*]\uFE0F?\u20E3")
-private val hashtags = Regex("""[#＃][\p{L}\p{M}\p{N}_]+""")
+private val hashtags = Regex("""[#＃](?=[\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+""")
 private val faces = Regex("""(?<!\S)(?:[:;=8xX][-^']?[)(DPpOo/\\]|[xX]D|<3|\^_\^|T_T)(?!\S)""")
 private val spaces = Regex("""[\s\p{Z}\u0085]+""")
 
