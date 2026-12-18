@@ -39,7 +39,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        setupBubbleCard(findViewById(R.id.bubble_card))
+        findViewById<View>(R.id.open_bubble).setOnClickListener {
+            val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            val body = android.view.LayoutInflater.from(builder.context).inflate(R.layout.dialog_bubble, null)
+            setupBubbleCard(body.findViewById(R.id.bubble_card), ::showBubbleSummary)
+            builder.setTitle(R.string.bubble_settings).setView(body)
+                .setPositiveButton(R.string.bubble_back, null).show()
+        }
 
         val sw = findViewById<Switch>(R.id.switch_enabled)
         sw.isChecked = Prefs.isEnabled(this)
@@ -106,8 +112,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun showBubbleSummary(style: BubbleStyle) {
+        findViewById<TextView>(R.id.bubble_summary).text =
+            getString(R.string.bubble_summary, style.opacity, style.size)
+        findViewById<View>(R.id.bubble_sample).background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(android.graphics.Color.parseColor(style.hex))
+            setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), 0x77888888)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        showBubbleSummary(BubbleStyle.read(this))
         val test = findViewById<Button>(R.id.btn_test)
         Playback.onTestError = { reason ->
             test.text = reason

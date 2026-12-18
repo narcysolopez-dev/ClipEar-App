@@ -31,6 +31,9 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_stop">Detener</string>
 
-    <string name="about">ClipEar v3.5 — By. Narc Lopez</string>
+    <string name="about">ClipEar v3.6 — By. Narc Lopez</string>
     <string name="active_count">%1$d de %2$d activas</string>
+    <string name="bubble_settings">Personalización de la burbuja</string>
+    <string name="bubble_summary">Opacidad %1$d%% · Tamaño %2$d%%</string>
+    <string name="bubble_back">Volver</string>
 </resources>

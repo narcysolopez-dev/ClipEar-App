@@ -10,7 +10,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import kotlin.math.roundToInt
 
-internal const val BUBBLE_COLUMNS = 5
+internal const val BUBBLE_COLUMNS = 4
 internal val bubbleColors = linkedMapOf(
     "#252728" to "Gris oscuro carbón",
     "#000000" to "Negro",
@@ -19,11 +19,7 @@ internal val bubbleColors = linkedMapOf(
     "#FF4D00" to "Naranja rojizo",
     "#FF9900" to "Naranja",
     "#FFFF00" to "Amarillo",
-    "#B2FF00" to "Lima",
-    "#4DFF00" to "Verde brillante",
     "#00FF00" to "Verde puro",
-    "#00E64D" to "Verde esmeralda",
-    "#00FFA6" to "Verde menta",
     "#00FFFF" to "Cian brillante",
     "#00A6FF" to "Azul cielo",
     "#0055FF" to "Azul real",
@@ -50,8 +46,10 @@ private const val SIZE = "bubble_size"
 
 internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 95, val size: Int = 100) {
     companion object {
-        fun resolveColor(saved: String?): String =
-            saved?.takeIf { it in bubbleColors } ?: BubbleStyle().hex
+        fun resolveColor(saved: String?): String = when (saved) {
+            "#B2FF00", "#4DFF00", "#00E64D", "#00FFA6" -> "#00FF00"
+            else -> saved?.takeIf { it in bubbleColors } ?: BubbleStyle().hex
+        }
 
         fun read(context: Context): BubbleStyle {
             val prefs = Prefs.sp(context)
@@ -93,7 +91,7 @@ internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 
     }
 }
 
-internal fun setupBubbleCard(card: LinearLayout) {
+internal fun setupBubbleCard(card: LinearLayout, onChange: (BubbleStyle) -> Unit) {
     val ctx = card.context
     val density = ctx.resources.displayMetrics.density
     fun dp(value: Int) = (value * density).roundToInt()
@@ -131,6 +129,7 @@ internal fun setupBubbleCard(card: LinearLayout) {
     fun render(save: Boolean = true) {
         if (save) Prefs.sp(ctx).edit().putString(COLOR, style.hex)
             .putInt(OPACITY, style.opacity).putInt(SIZE, style.size).apply()
+        if (save) onChange(style)
         val limit = if (card.width > 0) (card.width - card.paddingLeft - card.paddingRight) / 156f else density * 1.4f
         style.paint(preview, icons, minOf(limit, density * style.size / 100f))
         bubbleColors.keys.forEachIndexed { i, hex ->
