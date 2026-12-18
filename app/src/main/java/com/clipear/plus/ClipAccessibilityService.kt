@@ -16,10 +16,16 @@ import kotlinx.coroutines.*
  */
 class ClipAccessibilityService : AccessibilityService() {
 
-    private var foregroundPkg: String? = null
+    private val session = BubbleSession()
+    private val foregroundPkg get() = session.current
+    private var overview = false
+    private val verifyReturn = Runnable {
+        val pkg = activePackage() ?: return@Runnable
+        if (overview && allowed(pkg)) enterApp(pkg)
+    }
     private var imePkgs: Set<String>? = null
 
-    private var dismissed = false
+    private val dismissed get() = session.dismissed
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pending: Runnable? = null
     private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -64,45 +70,77 @@ class ClipAccessibilityService : AccessibilityService() {
         if (key?.startsWith("bubble_") == true) bubble.refreshStyle()
         if (key == "enabled" || key == "apps") {
             if (!Prefs.isEnabled(this)) {
-                dismissed = false
+                session.reset()
                 cancelPending()
                 bubble.hide()
                 Playback.stop?.invoke()
-            } else refreshBubble()
+            } else if (key == "enabled") activate()
+            else refreshBubble()
         }
     }
 
-    internal fun dismissBubble() { dismissed = true; cancelPending() }
+    internal fun dismissBubble() { session.dismiss(); cancelPending() }
+
+    internal fun activate() {
+        session.reset()
+        overview = false
+        handler.removeCallbacks(verifyReturn)
+        if (Prefs.isEnabled(this)) bubble.show(foregroundPkg ?: packageName)
+    }
 
     private fun refreshBubble() {
-        val pkg = foregroundPkg
-        if (pkg != null && allowed(pkg) && !dismissed) bubble.show(pkg)
-        else bubble.conceal()
+        val pkg = foregroundPkg ?: return
+        if (allowed(pkg) && !dismissed && !overview) bubble.show(pkg)
+    }
+
+    private fun enterApp(pkg: String) {
+        handler.removeCallbacks(verifyReturn)
+        overview = false
+        if (foregroundPkg != pkg) cancelPending()
+        session.enter(pkg)
+        refreshBubble()
+        if (allowed(pkg)) ReaderService.ensureActive(this)
     }
 
     private val bubble by lazy { Bubble(this, ::read) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        connected?.takeIf { it !== this }?.disconnect()
+        connected = this
+        ReaderService.releaseFallback()
         clipboard.removePrimaryClipChangedListener(clipListener)
         clipboard.addPrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, true)
         Playback.onBubbleError = bubble::error
         Playback.listener = { bubble.playback(it) }
         val active = activePackage()
-        if (active != null && allowed(active)) {
-            foregroundPkg = active
-            refreshBubble()
-        }
+        if (active != null && allowed(active)) enterApp(active)
+        else if (active == packageName && Prefs.isEnabled(this)) activate()
+        else if (active != null && CopySignals.homeOrRecents(active, null)) home()
+        if (Prefs.isEnabled(this)) ReaderService.ensureActive(this)
     }
 
-    override fun onDestroy() {
+    private fun disconnect() {
+        handler.removeCallbacks(verifyReturn)
         cancelPending()
         clipboard.removePrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, false)
-        Playback.onBubbleError = null
-        Playback.listener = null
+        if (connected === this) {
+            connected = null
+            Playback.onBubbleError = null
+            Playback.listener = null
+        }
         bubble.hide()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        disconnect()
         screenScope.cancel()
         super.onDestroy()
     }
@@ -120,21 +158,16 @@ class ClipAccessibilityService : AccessibilityService() {
         val e = event ?: return
         val pkg = e.packageName?.toString() ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        if (pkg == packageName) {
-            if (window && e.className?.toString() in setOf(MainActivity::class.java.name, AllowedAppsActivity::class.java.name)) {
-                cancelPending()
-                foregroundPkg = null
-                bubble.conceal()
-            }
-            return
-        }
+        if (pkg == packageName) return
         val system = CopySignals.system(pkg)
         val className = e.className?.toString()
-        if (system && CopySignals.panel(className)) return
+        if (window && !session.acceptsWindow(pkg, className)) return
         if (window && CopySignals.homeOrRecents(pkg, className)) {
-            cancelPending()
-            foregroundPkg = null
-            bubble.conceal()
+            home()
+            if (className?.contains("Recents", true) != true &&
+                className?.contains("Overview", true) != true) {
+                handler.postDelayed(verifyReturn, 300)
+            }
             return
         }
         if (system && CopySignals.clipOverlay(className)) {
@@ -144,16 +177,16 @@ class ClipAccessibilityService : AccessibilityService() {
         if (system && window && !e.text.any { COPY_NOTICE.matches(it.toString().trim().lowercase(Locale.ROOT)) }) return
         if (!system && isIme(pkg)) return
         val click = e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
-        val restored = !system && foregroundPkg != pkg &&
-            e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            !dismissed && allowed(pkg) && activePackage() == pkg
-        if (!system && (window || click || restored)) {
-            val changed = foregroundPkg != pkg
-            if (changed) {
-                cancelPending()
-                foregroundPkg = pkg
-            }
-            if (changed || window) refreshBubble()
+        if (window && !system) {
+            if (overview) {
+                val root = activePackage()
+                if (allowed(pkg) || root == pkg) enterApp(pkg)
+                else if (root != null && allowed(root)) enterApp(root)
+                else {
+                    handler.removeCallbacks(verifyReturn)
+                    handler.postDelayed(verifyReturn, 180)
+                }
+            } else enterApp(pkg)
         }
         val fg = foregroundPkg ?: return
         if ((!system && pkg != fg) || dismissed || !allowed(fg)) return
@@ -184,6 +217,14 @@ class ClipAccessibilityService : AccessibilityService() {
         copied(fg)
     }
 
+    private fun home() {
+        cancelPending()
+        session.enter(null)
+        overview = true
+        bubble.conceal()
+        handler.removeCallbacks(verifyReturn)
+    }
+
     private fun copied(fg: String) {
         if (ClipCleanup.isSelfClearing || dismissed || fg != foregroundPkg || !allowed(fg)) return
         pending?.let { handler.removeCallbacks(it) }
@@ -192,7 +233,7 @@ class ClipAccessibilityService : AccessibilityService() {
         val action = Runnable {
             pending = null
             if (dismissed || fg != foregroundPkg || !allowed(fg)) return@Runnable
-            bubble.show(fg)
+            if (activePackage() != fg) return@Runnable
             read(fg, false)
         }
         pending = action
@@ -200,6 +241,13 @@ class ClipAccessibilityService : AccessibilityService() {
     }
 
     private fun read(fg: String, tapped: Boolean) {
+        if (tapped && (fg != foregroundPkg || !allowed(fg) || activePackage() != fg)) {
+            runCatching {
+                startActivity(Intent(this, ClipReaderActivity::class.java)
+                    .putExtra("manual", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Playback.report("No se pudo abrir el lector") }
+            return
+        }
         if (fg != foregroundPkg || !allowed(fg)) return
         val i = Intent(this, ClipboardTrampolineActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -228,7 +276,9 @@ class ClipAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    private companion object {
+    companion object {
+        internal var connected: ClipAccessibilityService? = null
+            private set
         val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
     }
 }

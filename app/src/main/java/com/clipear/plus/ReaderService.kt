@@ -23,7 +23,7 @@ import android.media.AudioFormat
 
 /**
  * ForegroundService que lee el texto con TextToSpeech nativo.
- * Vive solo mientras lee: al terminar (o al detener) se cierra con stopSelf().
+ * Mantiene la sesión lista mientras el lector esté habilitado.
  */
 class ReaderService : Service(), TextToSpeech.OnInitListener {
 
@@ -37,8 +37,41 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var fallback: Bubble? = null
+    private val settings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "enabled" && !Prefs.isEnabled(this)) finishNow()
+        if (key?.startsWith("bubble_") == true) fallback?.refreshStyle()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        Prefs.observe(this, settings, true)
+    }
+
+    private fun showFallback() {
+        if (ClipAccessibilityService.connected != null || !android.provider.Settings.canDrawOverlays(this)) return
+        val panel = fallback ?: Bubble(this) { _, _ ->
+            runCatching {
+                startActivity(Intent(this, ClipReaderActivity::class.java)
+                    .putExtra("manual", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Playback.report("No se pudo abrir el lector") }
+        }.also { fallback = it }
+        Playback.listener = panel::playback
+        Playback.onBubbleError = panel::error
+        panel.show(packageName)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_READY, null -> {
+                if (!Prefs.isEnabled(this)) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                startFg()
+                if (intent?.getBooleanExtra("show", false) == true) showFallback()
+            }
             ACTION_STOP -> finishNow()
             ACTION_TOGGLE -> toggle()
             else -> {
@@ -47,7 +80,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 if (text.isBlank()) finishNow() else startReading(text)
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -401,11 +434,21 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.replace = null
         Playback.stop = null
         Playback.update(0)
+        paused = false
+        if (Prefs.isEnabled(this)) {
+            startFg()
+            return
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        Prefs.observe(this, settings, false)
+        if (instance === this) {
+            releaseFallback()
+            instance = null
+        }
         cancelAudio()
         scope.cancel()
         gen++
@@ -442,8 +485,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)
-            .addAction(action(toggleLabel, ACTION_TOGGLE, 1))
-            .addAction(action(getString(R.string.action_stop), ACTION_STOP, 2))
+            .apply {
+                if (chunks.isNotEmpty() || Playback.retry != null) {
+                    addAction(action(toggleLabel, ACTION_TOGGLE, 1))
+                    addAction(action(getString(R.string.action_stop), ACTION_STOP, 2))
+                }
+            }
             .build()
     }
 
@@ -494,6 +541,32 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     companion object {
+        private const val ACTION_READY = "com.clipear.plus.READY"
+        private var instance: ReaderService? = null
+
+        internal fun releaseFallback() {
+            val reader = instance ?: return
+            reader.fallback?.hide() ?: return
+            reader.fallback = null
+            Playback.listener = null
+            Playback.onBubbleError = null
+        }
+
+        internal fun ensureActive(context: Context, show: Boolean = false) {
+            if (!Prefs.isEnabled(context)) return
+            if (show) ClipAccessibilityService.connected?.activate()
+            instance?.let {
+                if (show) it.showFallback()
+                return
+            }
+            try {
+                context.startForegroundService(Intent(context, ReaderService::class.java)
+                    .setAction(ACTION_READY).putExtra("show", show))
+            } catch (e: RuntimeException) {
+                android.util.Log.w("ClipEar", "Inicio en primer plano", e)
+            }
+        }
+
         fun startReading(context: Context, cleaned: String): Boolean {
             if (cleaned.isBlank()) return false
             return Playback.replace?.let {

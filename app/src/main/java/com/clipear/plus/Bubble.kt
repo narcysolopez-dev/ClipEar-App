@@ -30,7 +30,7 @@ internal object Playback {
 }
 
 internal class Bubble(
-    private val service: ClipAccessibilityService,
+    private val service: android.app.Service,
     private val read: (String, Boolean) -> Unit
 ) {
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -48,7 +48,7 @@ internal class Bubble(
         setPadding(dp(6), dp(6), dp(6), dp(6))
     }
     private var source: String? = null
-    private var shown = false
+    private var isBubbleAttached = false
     private fun button(icon: Int, label: String, action: () -> Unit) = ImageButton(service).apply {
         setImageResource(icon)
         setColorFilter(-1)
@@ -66,7 +66,7 @@ internal class Bubble(
     }
     private val clearError = Runnable { errorLabel.visibility = View.GONE; refreshStyle() }
     fun error(message: String) {
-        if (!shown || panel.visibility != View.VISIBLE) return
+        if (!isBubbleAttached || panel.visibility != View.VISIBLE) return
         errorLabel.text = message
         errorLabel.visibility = View.VISIBLE
         refreshStyle()
@@ -83,7 +83,8 @@ internal class Bubble(
         else command(ReaderService.ACTION_TOGGLE)
     }
     private val screenReader = button(R.drawable.ic_read_screen, "Leer pantalla") {
-        service.readScreen()
+        if (service is ClipAccessibilityService) service.readScreen()
+        else error("Activa Accesibilidad para leer pantalla")
     }.apply {
         tooltipText = "Leer pantalla"
     }
@@ -91,9 +92,9 @@ internal class Bubble(
         Playback.stop?.invoke()
     }
     private val close = button(android.R.drawable.ic_menu_close_clear_cancel, "Cerrar y detener") {
-        service.dismissBubble()
+        if (service is ClipAccessibilityService) service.dismissBubble()
+        conceal()
         Playback.stop?.invoke()
-        hide()
     }
 
     init {
@@ -122,11 +123,11 @@ internal class Bubble(
                     val dx = (event.rawX - x).toInt()
                     val dy = (event.rawY - y).toInt()
                     if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) moved = true
-                    if (moved && shown) {
+                    if (moved && isBubbleAttached) {
                         val screen = service.resources.displayMetrics
                         params.x = (left - dx).coerceIn(0, maxOf(0, screen.widthPixels - panel.width))
                         params.y = (top + dy).coerceIn(0, maxOf(0, screen.heightPixels - panel.height))
-                        runCatching { wm.updateViewLayout(panel, params) }.onFailure { Toast.makeText(service, "No se pudo actualizar la burbuja.", Toast.LENGTH_SHORT).show() }
+                        updateLayout()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -153,10 +154,10 @@ internal class Bubble(
         loading.layoutParams = LinearLayout.LayoutParams(side, side)
         loading.indeterminateTintList = android.content.res.ColorStateList.valueOf(style.ink)
         errorLabel.setTextColor(style.ink)
-        if (shown && panel.isAttachedToWindow) {
+        if (isBubbleAttached && panel.isAttachedToWindow) {
             params.x = params.x.coerceIn(0, maxOf(0, width - extra - (units * px).toInt() - dp(4)))
             params.y = params.y.coerceIn(0, maxOf(0, metrics.heightPixels - (60 * px).toInt()))
-            runCatching { wm.updateViewLayout(panel, params) }
+            updateLayout()
         }
     }
 
@@ -165,20 +166,35 @@ internal class Bubble(
             .onFailure { Toast.makeText(service, "No se pudo cambiar la reproducción.", Toast.LENGTH_SHORT).show() }
     }
 
+    private fun updateLayout() {
+        try {
+            wm.updateViewLayout(panel, params)
+        } catch (e: RuntimeException) {
+            android.util.Log.w("ClipEar", "Actualizar burbuja", e)
+            isBubbleAttached = panel.parent != null || panel.isAttachedToWindow
+        }
+    }
+
+    private fun attach(type: Int) {
+        params.type = type
+        params.token = null
+        try {
+            wm.addView(panel, params)
+            isBubbleAttached = true
+        } catch (e: RuntimeException) {
+            isBubbleAttached = panel.parent != null || panel.isAttachedToWindow
+            android.util.Log.w("ClipEar", "Adjuntar burbuja", e)
+        }
+    }
+
     fun show(pkg: String) {
         source = pkg
         render(Playback.state)
         panel.visibility = View.VISIBLE
-        if (shown && (panel.isAttachedToWindow || panel.parent != null)) return
-        params.type = LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        params.token = null
-        shown = runCatching { wm.addView(panel, params) }.isSuccess
-        if (!shown && Settings.canDrawOverlays(service)) {
-            params.type = LayoutParams.TYPE_APPLICATION_OVERLAY
-            params.token = null
-            shown = runCatching { wm.addView(panel, params) }.isSuccess
-        }
-        if (!shown) Toast.makeText(service, "Revisa el permiso de ventanas flotantes.", Toast.LENGTH_SHORT).show()
+        isBubbleAttached = panel.isAttachedToWindow || panel.parent != null
+        if (isBubbleAttached) return
+        if (service is ClipAccessibilityService) attach(LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+        if (!isBubbleAttached && Settings.canDrawOverlays(service)) attach(LayoutParams.TYPE_APPLICATION_OVERLAY)
     }
 
     fun conceal() {
@@ -187,7 +203,7 @@ internal class Bubble(
     }
 
     fun playback(state: Int) {
-        if (shown) render(state)
+        if (isBubbleAttached) render(state)
     }
 
     private fun render(state: Int) {
@@ -200,8 +216,14 @@ internal class Bubble(
     }
 
     fun hide() {
-        source = null
-        if (shown) runCatching { wm.removeViewImmediate(panel) }
-        shown = false
+        conceal()
+        panel.removeCallbacks(clearError)
+        try {
+            if (isBubbleAttached || panel.parent != null) wm.removeViewImmediate(panel)
+        } catch (e: RuntimeException) {
+            android.util.Log.w("ClipEar", "Retirar burbuja", e)
+        } finally {
+            isBubbleAttached = panel.parent != null || panel.isAttachedToWindow
+        }
     }
 }
