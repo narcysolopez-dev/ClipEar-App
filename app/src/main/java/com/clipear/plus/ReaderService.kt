@@ -57,9 +57,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private var track: AudioTrack? = null
     private var online = false
     private var preparing = false
+    private var kokoro = false
+    private val kokoroRequests = mutableSetOf<Kokoro>()
     private var capcut = false
     private val capRequests = mutableSetOf<CapCutStream>()
-    private fun voiceLabel() = if (capcut) "CapCut / TikTok" else "Edge · " + EdgeProtocol.name(choice)
+    private fun voiceLabel() = if (kokoro) "Kokoro · " + choice.removePrefix("em_") else if (capcut) "CapCut / TikTok" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
     private var translation: Job? = null
@@ -72,6 +74,9 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         online = false
         preparing = false
         streamJob?.cancel()
+        kokoro = false
+        kokoroRequests.toList().forEach { runCatching { it.cancel() } }
+        kokoroRequests.clear()
         capcut = false
         capRequests.toList().forEach { runCatching { it.cancel() } }
         capRequests.clear()
@@ -115,11 +120,12 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun synthesize(text: String, engine: Int) {
+        kokoro = engine == Prefs.KOKORO
         capcut = engine == Prefs.CAPCUT
         online = engine != Prefs.LOCAL
         preparing = online
-        choice = if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
-        chunks = if (capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
+        choice = if (kokoro) Prefs.kokoroVoice(this) else if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
+        chunks = if (kokoro || capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
         index = 0
         paused = false
         gen++
@@ -127,7 +133,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         if (chunks.isEmpty()) { finishNow(); return }
         when (engine) {
             Prefs.EDGE -> playStream()
-            Prefs.CAPCUT -> playStream()
+            Prefs.CAPCUT, Prefs.KOKORO -> playStream()
             else -> local()
         }
     }
@@ -135,14 +141,16 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     // Cola acotada por fragmento. Los productores WebSocket nunca bloquean el hilo de la interfaz.
     private fun CoroutineScope.requestPart(position: Int): Channel<PcmBlock> {
         val pipe = Channel<PcmBlock>(8)
-        val task = if (capcut) null else EdgeSpeech.Call().also { requests.add(it) }
+        val ko = if (kokoro) Kokoro().also { kokoroRequests.add(it) } else null
+        val task = if (capcut || kokoro) null else EdgeSpeech.Call().also { requests.add(it) }
         val cap = if (capcut) CapCutStream().also { capRequests.add(it) } else null
         val text = chunks[position]
         val voice = choice
         launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (cap != null) cap.stream(text, voice) { pipe.send(it) }
+                    if (ko != null) pipe.send(ko.speak(text, voice))
+                    else if (cap != null) cap.stream(text, voice) { pipe.send(it) }
                     else requireNotNull(task).stream(applicationContext, text, voice) { pipe.send(PcmBlock(it)) }
                 }
                 pipe.close()
@@ -150,6 +158,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 pipe.close(e)
             } finally {
                 task?.let { requests.remove(it) }
+                ko?.let { kokoroRequests.remove(it) }
                 cap?.let { capRequests.remove(it) }
             }
         }
@@ -210,7 +219,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                             if (preparing) {
                                 if (audio.playState != AudioTrack.PLAYSTATE_PLAYING) audio.play()
                                 preparing = false
-                                if (capcut && position == 0 && first) runCatching {
+                                if ((capcut || kokoro) && position == 0 && first) runCatching {
                                     audio.playbackParams = android.media.PlaybackParams()
                                         .setSpeed(Prefs.rate(this@ReaderService)).setPitch(Prefs.pitch(this@ReaderService))
                                 }
@@ -234,7 +243,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                endWithError(when (e) {
+                endWithError(if (kokoro) {
+                    android.util.Log.e("ClipEarKokoro", e.javaClass.simpleName + " " + (e as? Kokoro.Failure)?.message.orEmpty())
+                    "Kokoro no disponible. Reintenta."
+                } else when (e) {
                     is CapCutStream.Failure -> e.reason
                     is java.io.IOException -> if (capcut) "Error de conexión con CapCut (${e.javaClass.simpleName})" else e.message ?: "Error de conexión"
                     is android.media.MediaCodec.CodecException -> "Error de decodificación"
@@ -258,7 +270,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun endWithError(reason: String) {
-        android.util.Log.e(if (capcut) "ClipEarCapCut" else "ClipEar", reason)
+        android.util.Log.e(if (kokoro) "ClipEarKokoro" else if (capcut) "ClipEarCapCut" else "ClipEar", reason)
         val pendingText = chunks.drop(index).joinToString("\n")
         gen++
         cancelAudio()

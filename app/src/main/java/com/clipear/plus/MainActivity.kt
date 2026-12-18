@@ -224,18 +224,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Prefs.setEdgeVoice(this, EdgeProtocol.voices[it])
         }
         setupCapCut()
+        val engines = listOf(Prefs.EDGE, Prefs.CAPCUT, Prefs.LOCAL, Prefs.KOKORO)
+        choices(findViewById(R.id.kokoro_voice), listOf("Alex · Español", "Santa · Español"),
+            Kokoro.voices.indexOf(Prefs.kokoroVoice(this))) {
+            Prefs.setKokoroVoice(this, Kokoro.voices[it])
+        }
         fun display(id: Int) {
             findViewById<View>(R.id.edge_panel).visibility = if (id == Prefs.EDGE) View.VISIBLE else View.GONE
             findViewById<View>(R.id.capcut_panel).visibility = if (id == Prefs.CAPCUT) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.kokoro_panel).visibility = if (id == Prefs.KOKORO) View.VISIBLE else View.GONE
             spinner.visibility = if (id == Prefs.LOCAL) View.VISIBLE else View.GONE
             findViewById<View>(R.id.local_label).visibility = spinner.visibility
         }
         display(Prefs.engine(this))
         choices(findViewById(R.id.motor), listOf("Microsoft Edge TTS (Online — sin API Key)",
-            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)"),
-            Prefs.engine(this)) {
-            Prefs.setEngine(this, it)
-            display(it)
+            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)", "Kokoro TTS (Online — sin clave)"),
+            engines.indexOf(Prefs.engine(this))) {
+            Prefs.setEngine(this, engines[it])
+            display(engines[it])
         }
     }
 
@@ -260,6 +266,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun syncVoice() {
+        Kokoro.voices.getOrNull(findViewById<Spinner>(R.id.kokoro_voice).selectedItemPosition)?.let {
+            Prefs.setKokoroVoice(this, it)
+        }
         CapCutProtocol.voices.getOrNull(findViewById<Spinner>(R.id.capcut_voice).selectedItemPosition)?.let {
             Prefs.setCapCutVoice(this, it)
         }

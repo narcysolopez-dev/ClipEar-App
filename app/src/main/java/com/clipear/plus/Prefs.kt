@@ -88,9 +88,13 @@ object Prefs {
     const val EDGE = 0
     const val CAPCUT = 1
     const val LOCAL = 2
+    const val KOKORO = 4 // El identificador 3 sigue retirado.
+    fun kokoroVoice(c: Context) = sp(c).getString("kokoro_voice", null)
+        ?.takeIf { it in Kokoro.voices } ?: Kokoro.voices.first()
+    fun setKokoroVoice(c: Context, voice: String) = sp(c).edit().putString("kokoro_voice", voice).apply()
     fun online(c: Context) = engine(c) == EDGE
     internal fun supportedEngine(id: Int) = when (id) {
-        EDGE, CAPCUT, LOCAL -> id
+        EDGE, CAPCUT, LOCAL, KOKORO -> id
         else -> EDGE
     }
 
