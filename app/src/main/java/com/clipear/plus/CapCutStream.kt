@@ -39,7 +39,7 @@ internal object CapCutProtocol {
 
     fun audio(body: String): ByteArray {
         val json = JSONObject(body)
-        val data = json.optString("audioUrl").ifBlank { json.optString("data") }
+        val data = json.optString("audioUrl").ifBlank { json.optString("data") }.ifBlank { json.optString("base64") }
         val bytes = Base64.getDecoder().decode(data.substringAfter("base64,").trim())
         require(bytes.size > 256 && (String(bytes, 0, 3, Charsets.US_ASCII) == "ID3" ||
             (bytes[0].toInt() == -1 && (bytes[1].toInt() and 224) == 224)))
@@ -58,19 +58,28 @@ internal class CapCutStream {
     @Volatile private var call: Call? = null
     fun cancel() { stopped = true; call?.cancel() }
 
-    fun download(text: String, voice: String): ByteArray {
+    fun download(text: String, voice: String, status: (String) -> Unit = {}): ByteArray {
         require(voice in CapCutProtocol.voices)
         val errors = mutableListOf<String>()
         for (url in mirrors) {
             if (stopped) throw CancellationException()
             val body = JSONObject().put("text", text).put("voice", voice).toString()
-            val request = Request.Builder().url(url)
+            var target = url
+            for (hop in 0..2) {
+            val request = Request.Builder().url(target)
                 .post(body.toRequestBody("application/json".toMediaType())).build()
             val active = client.newCall(request)
             call = active
             if (stopped) throw CancellationException()
             try {
+                var next: HttpUrl? = null
                 active.execute().use { response ->
+                    if (response.code == 307 || response.code == 308) {
+                        next = response.header("Location")?.let { request.url.resolve(it) }
+                        status("redirect " + next?.host + " " + next?.encodedPath)
+                        return@use
+                    }
+                    status("HTTP " + response.code)
                     if (response.isSuccessful) {
                         val source = requireNotNull(response.body).source()
                         require(!source.request(2_000_000L))
@@ -78,7 +87,14 @@ internal class CapCutStream {
                     }
                     errors.add("HTTP " + response.code)
                 }
-            } catch (e: Exception) { errors.add(e.javaClass.simpleName) }
+                val dest = next ?: break
+                if (!dest.isHttps || dest.host !in setOf(request.url.host, "tiktok-tts.weilbyte.dev", "www.gesserit.co")) {
+                    errors.add("Redirección no admitida")
+                    break
+                }
+                target = dest.toString()
+            } catch (e: Exception) { errors.add(e.javaClass.simpleName); break }
+            }
         }
         throw Failure("Voz no disponible · " + errors.joinToString(" / "))
     }

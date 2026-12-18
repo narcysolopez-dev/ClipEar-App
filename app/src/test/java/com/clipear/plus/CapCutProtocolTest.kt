@@ -15,7 +15,7 @@ class CapCutProtocolTest {
     }
     @Test fun publicVoiceProbe() {
         for (id in CapCutProtocol.voices) {
-            val audio = runCatching { CapCutStream().download("Hola, esto es una prueba.", id) }
+            val audio = runCatching { CapCutStream().download("Hola, esto es una prueba.", id) { println("CapCut probe $it") } }
             println("CapCut probe $id: " + (audio.getOrNull()?.size ?: audio.exceptionOrNull()?.message))
         }
     }
