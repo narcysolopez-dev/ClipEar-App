@@ -51,7 +51,7 @@ internal class CapCutStream {
     class Failure(val reason: String) : IOException(reason)
     private companion object {
         val client = OkHttpClient.Builder().followRedirects(false).callTimeout(8, TimeUnit.SECONDS).build()
-        val mirrors = listOf("https://tiktok-tts.weilnet.workers.dev/api/generation",
+        val mirrors = listOf("https://ottsy.weilbyte.dev/api/generation",
             "https://gesserit.co/api/tiktok-tts")
     }
     @Volatile private var stopped = false
@@ -81,6 +81,7 @@ internal class CapCutStream {
                     }
                     status("HTTP " + response.code)
                     if (response.isSuccessful) {
+                        status("formato " + response.header("Content-Type"))
                         val source = requireNotNull(response.body).source()
                         require(!source.request(2_000_000L))
                         return CapCutProtocol.audio(source.readUtf8())
@@ -88,7 +89,7 @@ internal class CapCutStream {
                     errors.add("HTTP " + response.code)
                 }
                 val dest = next ?: break
-                if (!dest.isHttps || dest.host !in setOf(request.url.host, "tiktok-tts.weilbyte.dev", "www.gesserit.co")) {
+                if (!dest.isHttps || dest.host !in setOf(request.url.host, "ottsy.weilbyte.dev", "www.gesserit.co")) {
                     errors.add("Redirección no admitida")
                     break
                 }
