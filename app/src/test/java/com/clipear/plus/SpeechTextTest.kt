@@ -4,6 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SpeechTextTest {
+    @Test fun translationFlow() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        assertEquals("Hola mundo", spanishSpeech("¡Hola mundo! 🔥") { calls++; "error" })
+        assertEquals(0, calls)
+        assertEquals("Hola mundo", spanishSpeech("Hello world #news") {
+            assertEquals("Hello world", it)
+            translatedSegments("""[[["¡Hola ","Hello "],["mundo! 🔥 #noticias","world"]]]""")
+        })
+        assertEquals("Hello world", spanishSpeech("Hello world! 🔥") { throw java.io.IOException() })
+        assertEquals("Hello world", spanishSpeech("Hello world") { translatedSegments("[]") })
+    }
+
     @Test fun languages() {
         assertEquals("en", speechLanguage(cleanTextForSpeech("Hello world! 🔥 #hola")))
         assertEquals("es", speechLanguage(cleanTextForSpeech("¡Hola! ¿Cómo estás? #world")))

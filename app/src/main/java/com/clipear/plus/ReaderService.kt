@@ -105,9 +105,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 withContext(Dispatchers.Default) { spanishSpeech(cleaned) }
             } catch (e: Exception) {
                 ensureActive()
-                android.util.Log.w("ClipEar", "Traducción: " + e.javaClass.simpleName)
-                endWithError("No se pudo preparar el idioma. Revisa la conexión y reintenta.")
-                return@launch
+                cleaned
             }
             ensureActive()
             while (paused) delay(40)
