@@ -4,18 +4,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-private val metadata = Regex("""(?i)(?:hace )?\d+\s*(?:s|min|h|d|horas?|minutos?|días?|semanas?)\.?|(?:icono|ícono|icon|botón|button|foto de perfil)\b.*|me gusta|comentar|compartir|responder|ver más|ver menos|mostrar más comentarios""")
-
-internal fun readableBlock(value: CharSequence?): String {
-    val text = value?.toString()?.trim().orEmpty()
-    if (text.length < 10 || metadata.matches(text)) return ""
-    return cleanTextForSpeech(text).takeIf { it.count(Char::isLetter) >= 6 }.orEmpty()
-}
-
 @Suppress("DEPRECATION")
 internal suspend fun visibleText(root: AccessibilityNodeInfo, pkg: String): String {
     val context = currentCoroutineContext()
-    var best = ""
+    val nodes = ArrayList<ScreenNode>()
     var remaining = 800
     fun visit(node: AccessibilityNodeInfo, depth: Int) {
         try {
@@ -25,8 +17,11 @@ internal suspend fun visibleText(root: AccessibilityNodeInfo, pkg: String): Stri
             val type = node.className?.toString().orEmpty()
             if (node.isVisibleToUser && !type.endsWith("Button") && !type.endsWith("Switch") &&
                 !type.endsWith("CheckBox") && !type.endsWith("EditText")) {
-                val text = readableBlock(node.text).ifBlank { readableBlock(node.contentDescription) }
-                if (text.length > best.length) best = text
+                val text = node.text?.toString().orEmpty()
+                val description = node.contentDescription?.toString().orEmpty()
+                if (text.isNotBlank() || description.isNotBlank()) {
+                    nodes.add(ScreenNode(text, description, type.endsWith("ImageView")))
+                }
             }
             if (depth >= 48) return
             for (i in 0 until node.childCount) {
@@ -38,5 +33,6 @@ internal suspend fun visibleText(root: AccessibilityNodeInfo, pkg: String): Stri
         }
     }
     visit(root, 0)
-    return best
+    context.ensureActive()
+    return bestScreenText(nodes)
 }

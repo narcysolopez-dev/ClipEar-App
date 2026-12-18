@@ -5,6 +5,9 @@ private val hashtags = Regex("""[#＃][\p{L}\p{M}\p{N}_]*""")
 private val faces = Regex("""(?:[:;=][-^']?[)(]+|[:;=][-^']?[DPpOo]|(?<![\p{L}\p{N}])(?:[8xX][-^']?[)(DPpOo]|[:;=][-^']?[/\\]|[xX][dD]|T_T)|<3|\^_\^)(?![\p{L}\p{N}])""")
 private val spaces = Regex("""[\s\p{Z}\u0085]+""")
 
+internal fun cleanTextForSpeech(raw: String, fromScreen: Boolean): String =
+    cleanTextForSpeech(if (fromScreen) screenBody(raw) else raw)
+
 internal fun cleanTextForSpeech(raw: String): String {
     val text = keycaps.replace(raw, " ")
     val out = StringBuilder(text.length)
