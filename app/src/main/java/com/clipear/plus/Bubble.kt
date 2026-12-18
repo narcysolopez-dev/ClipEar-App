@@ -61,7 +61,6 @@ internal class Bubble(
         visibility = View.GONE
         maxWidth = dp(154)
         textSize = 12f
-        setTextColor(0xFFFFB4AB.toInt())
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         panel.addView(this)
     }
@@ -77,7 +76,6 @@ internal class Bubble(
 
     private val loading = ProgressBar(service, null, android.R.attr.progressBarStyleSmall).apply {
         contentDescription = "Preparando audio…"
-        indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFCDBDFF.toInt())
         panel.addView(this, dp(32), dp(32))
     }
     private val play = button(android.R.drawable.ic_media_play, "Escuchar") {
@@ -88,7 +86,6 @@ internal class Bubble(
         service.readScreen()
     }.apply {
         tooltipText = "Leer pantalla"
-        setColorFilter(0xFFCDBDFF.toInt())
     }
     private val stop = button(android.R.drawable.ic_delete, "Detener") {
         Playback.stop?.invoke()
@@ -154,8 +151,8 @@ internal class Bubble(
         style.paint(panel, buttons, px)
         val side = (32 * px).toInt()
         loading.layoutParams = LinearLayout.LayoutParams(side, side)
-        loading.indeterminateTintList = android.content.res.ColorStateList.valueOf(-1)
-        errorLabel.setTextColor(-1)
+        loading.indeterminateTintList = android.content.res.ColorStateList.valueOf(style.ink)
+        errorLabel.setTextColor(style.ink)
         if (shown && panel.isAttachedToWindow) {
             params.x = params.x.coerceIn(0, maxOf(0, width - extra - (units * px).toInt() - dp(4)))
             params.y = params.y.coerceIn(0, maxOf(0, metrics.heightPixels - (60 * px).toInt()))

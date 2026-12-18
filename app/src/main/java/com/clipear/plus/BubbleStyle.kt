@@ -10,24 +10,59 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import kotlin.math.roundToInt
 
-private val colors = linkedMapOf(
-    "#563494" to "Morado", "#184CAA" to "Azul", "#006877" to "Cian",
-    "#12633D" to "Verde", "#A44000" to "Naranja", "#AD2438" to "Rojo", "#201F2C" to "Gris oscuro"
+internal val bubbleColors = linkedMapOf(
+    "#000000" to "Negro",
+    "#FFFFFF" to "Blanco",
+    "#FF0000" to "Rojo puro",
+    "#FF4D00" to "Naranja rojizo",
+    "#FF9900" to "Naranja",
+    "#FFFF00" to "Amarillo",
+    "#B2FF00" to "Lima",
+    "#4DFF00" to "Verde brillante",
+    "#00FF00" to "Verde puro",
+    "#00E64D" to "Verde esmeralda",
+    "#00FFA6" to "Verde menta",
+    "#00FFFF" to "Cian brillante",
+    "#00A6FF" to "Azul cielo",
+    "#0055FF" to "Azul real",
+    "#0000FF" to "Azul puro",
+    "#4B00FF" to "Índigo / Violeta",
+    "#9900FF" to "Morado neón",
+    "#FF00FF" to "Magenta",
+    "#FF0099" to "Rosa fucsia",
+    "#FF004D" to "Rojo frambuesa",
+    "#FFF8E7" to "Crema claro",
+    "#FFF0CC" to "Beige suave",
+    "#FFE0B3" to "Durazno claro",
+    "#FFCBA4" to "Salmón pastel"
 )
+
+internal fun bubbleInk(rgb: Int): Int {
+    fun linear(channel: Int): Double {
+        val value = (channel and 255) / 255.0
+        return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+    }
+    val luminance = 0.2126 * linear(rgb shr 16) + 0.7152 * linear(rgb shr 8) + 0.0722 * linear(rgb)
+    val darkContrast = (luminance + 0.05) / (linear(17) + 0.05)
+    val whiteContrast = 1.05 / (luminance + 0.05)
+    return if (darkContrast >= whiteContrast) 0xFF111111.toInt() else Color.WHITE
+}
 private const val COLOR = "bubble_color_hex"
 private const val OPACITY = "bubble_opacity"
 private const val SIZE = "bubble_size"
 
-internal data class BubbleStyle(val hex: String = "#563494", val opacity: Int = 95, val size: Int = 100) {
+internal data class BubbleStyle(val hex: String = "#9900FF", val opacity: Int = 95, val size: Int = 100) {
     companion object {
         fun read(context: Context): BubbleStyle {
             val prefs = Prefs.sp(context)
             val defaults = BubbleStyle()
-            return BubbleStyle(prefs.getString(COLOR, null)?.takeIf { it in colors } ?: defaults.hex,
+            return BubbleStyle(prefs.getString(COLOR, null)?.takeIf { it in bubbleColors } ?: defaults.hex,
                 prefs.getInt(OPACITY, defaults.opacity).coerceIn(20, 100),
                 prefs.getInt(SIZE, defaults.size).coerceIn(70, 140))
         }
     }
+
+    val ink get() = bubbleInk(Color.parseColor(hex))
 
     fun paint(panel: LinearLayout, buttons: List<ImageButton>, px: Float) {
         val color = Color.parseColor(hex)
@@ -37,7 +72,7 @@ internal data class BubbleStyle(val hex: String = "#563494", val opacity: Int = 
         panel.background = GradientDrawable().apply {
             cornerRadius = 30 * px
             setColor(color)
-            setStroke(maxOf(1, px.roundToInt()), 0x66FFFFFF)
+            setStroke(maxOf(1, px.roundToInt()), (ink and 0xFFFFFF) or 0x44000000)
         }
         buttons.forEachIndexed { index, button ->
             val side = (48 * px).toInt()
@@ -45,10 +80,11 @@ internal data class BubbleStyle(val hex: String = "#563494", val opacity: Int = 
             button.scaleType = ImageView.ScaleType.FIT_CENTER
             val inset = (12 * px).toInt()
             button.setPadding(inset, inset, inset, inset)
-            button.setColorFilter(if (index == 0) color else Color.WHITE)
+            button.setColorFilter(ink)
             if (index == 0) button.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.WHITE)
+                setColor(Color.TRANSPARENT)
+                setStroke(maxOf(1, (2 * px).roundToInt()), ink)
             }
         }
     }
@@ -78,13 +114,15 @@ internal fun setupBubbleCard(card: LinearLayout) {
     }, -1, dp(108))
     fun label(title: String) = TextView(ctx).apply { text = title; textSize = 15f }
     card.addView(label("Color de la burbuja"))
-    val row = LinearLayout(ctx)
-    card.addView(row, -1, dp(52))
-    val swatches = colors.map { (hex, name) ->
-        ImageView(ctx).apply {
-            contentDescription = name
-            setPadding(dp(2), dp(6), dp(2), dp(6))
-            row.addView(this, LinearLayout.LayoutParams(0, -1, 1f))
+    val swatches = bubbleColors.values.chunked(8).flatMap { names ->
+        val row = LinearLayout(ctx)
+        card.addView(row, -1, dp(48))
+        names.map { name ->
+            ImageView(ctx).apply {
+                contentDescription = name
+                setPadding(dp(2), dp(4), dp(2), dp(4))
+                row.addView(this, LinearLayout.LayoutParams(0, -1, 1f))
+            }
         }
     }
     fun render(save: Boolean = true) {
@@ -92,19 +130,19 @@ internal fun setupBubbleCard(card: LinearLayout) {
             .putInt(OPACITY, style.opacity).putInt(SIZE, style.size).apply()
         val limit = if (card.width > 0) (card.width - card.paddingLeft - card.paddingRight) / 156f else density * 1.4f
         style.paint(preview, icons, minOf(limit, density * style.size / 100f))
-        colors.keys.forEachIndexed { i, hex ->
+        bubbleColors.keys.forEachIndexed { i, hex ->
             val active = hex == style.hex
             swatches[i].isSelected = active
             swatches[i].setImageDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setSize(dp(38), dp(38))
                 setColor(Color.parseColor(hex))
-                setStroke(dp(if (active) 4 else 1), if (active) 0xFFD1BFFF.toInt() else 0x55888888)
+                setStroke(dp(if (active) 4 else 1), if (active) style.ink else 0x88888888)
             })
         }
     }
     swatches.forEachIndexed { i, view ->
-        view.setOnClickListener { style = style.copy(hex = colors.keys.elementAt(i)); render() }
+        view.setOnClickListener { style = style.copy(hex = bubbleColors.keys.elementAt(i)); render() }
     }
     fun control(title: String, low: Int, high: Int, initial: Int, change: (Int) -> Unit): Slider {
         val percent = label("$initial%")
