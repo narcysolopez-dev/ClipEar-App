@@ -143,7 +143,7 @@ internal class Bubble(
         val extra = if (errorLabel.visibility == View.VISIBLE) minOf(dp(126), width / 3) else 0
         errorLabel.maxWidth = maxOf(1, extra)
         val buttons = listOf(play, screenReader, stop, close)
-        val units = 12 + 48 * buttons.count { it.visibility != View.GONE } +
+        val units = 12 + SCREEN_DP + BUTTON_DP * buttons.count { it !== screenReader && it.visibility != View.GONE } +
             if (loading.visibility == View.VISIBLE) 32 else 0
         val px = minOf(metrics.density * style.size / 100f, (width - extra - dp(4)).toFloat() / units)
         style.paint(panel, buttons, px)
@@ -153,7 +153,7 @@ internal class Bubble(
         errorLabel.setTextColor(style.ink)
         if (isBubbleAttached && panel.isAttachedToWindow) {
             params.x = params.x.coerceIn(0, maxOf(0, width - extra - (units * px).toInt() - dp(4)))
-            params.y = params.y.coerceIn(0, maxOf(0, metrics.heightPixels - (60 * px).toInt()))
+            params.y = params.y.coerceIn(0, maxOf(0, metrics.heightPixels - (CAPSULE_HEIGHT_DP * px).toInt()))
             updateLayout()
         }
     }

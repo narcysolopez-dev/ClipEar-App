@@ -3,12 +3,17 @@ package com.clipear.plus
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.*
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import kotlin.math.roundToInt
+
+internal const val BUTTON_DP = 48
+internal const val SCREEN_DP = 54
+internal const val CAPSULE_HEIGHT_DP = SCREEN_DP + 12
 
 internal const val BUBBLE_COLUMNS = 4
 internal val bubbleColors = linkedMapOf(
@@ -71,22 +76,23 @@ internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 
         panel.alpha = opacity / 100f
         panel.setPadding(pad, pad, pad, pad)
         panel.background = GradientDrawable().apply {
-            cornerRadius = 30 * px
+            cornerRadius = CAPSULE_HEIGHT_DP * px / 2
             setColor(color)
             setStroke(maxOf(1, px.roundToInt()), (ink and 0xFFFFFF) or 0x44000000)
         }
         buttons.forEachIndexed { index, button ->
-            val side = (48 * px).toInt()
+            val side = ((if (index == 1) SCREEN_DP else BUTTON_DP) * px).toInt()
             button.layoutParams = LinearLayout.LayoutParams(side, side)
             button.scaleType = ImageView.ScaleType.FIT_CENTER
-            val inset = (12 * px).toInt()
-            button.setPadding(inset, inset, inset, inset)
+            // Play de 22 dp, lectura de 30 dp y controles restantes de 24 dp.
+            val inset = ((if (index == 0) 13 else 12) * px).roundToInt()
             button.setColorFilter(ink)
-            if (index == 0) button.background = GradientDrawable().apply {
+            if (index == 0) button.background = InsetDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.TRANSPARENT)
                 setStroke(maxOf(1, (2 * px).roundToInt()), ink)
-            }
+            }, (3 * px).roundToInt())
+            button.setPadding(inset, inset, inset, inset)
         }
     }
 }
@@ -130,7 +136,7 @@ internal fun setupBubbleCard(card: LinearLayout, onChange: (BubbleStyle) -> Unit
         if (save) Prefs.sp(ctx).edit().putString(COLOR, style.hex)
             .putInt(OPACITY, style.opacity).putInt(SIZE, style.size).apply()
         if (save) onChange(style)
-        val limit = if (card.width > 0) (card.width - card.paddingLeft - card.paddingRight) / 156f else density * 1.4f
+        val limit = if (card.width > 0) (card.width - card.paddingLeft - card.paddingRight) / (12f + 2 * BUTTON_DP + SCREEN_DP) else density * 1.4f
         style.paint(preview, icons, minOf(limit, density * style.size / 100f))
         bubbleColors.keys.forEachIndexed { i, hex ->
             val active = hex == style.hex
