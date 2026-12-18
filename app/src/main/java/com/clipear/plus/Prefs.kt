@@ -88,6 +88,11 @@ object Prefs {
     const val EDGE = 0
     const val CAPCUT = 1
     const val LOCAL = 2
+    const val STREAM_ELEMENTS = 3
+    fun streamVoice(c: Context) = sp(c).getString("stream_voice", null)
+        ?.takeIf { it in StreamElements.voices } ?: StreamElements.voices.first()
+    fun setStreamVoice(c: Context, voice: String) =
+        sp(c).edit().putString("stream_voice", voice).apply()
     fun online(c: Context) = engine(c) == EDGE
     fun engine(c: Context): Int {
         val prefs = sp(c)

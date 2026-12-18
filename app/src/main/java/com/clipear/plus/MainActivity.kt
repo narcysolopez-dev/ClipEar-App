@@ -224,15 +224,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Prefs.setEdgeVoice(this, EdgeProtocol.voices[it])
         }
         setupCapCut()
+        choices(findViewById(R.id.stream_voice), listOf("Miguel · Español EE. UU.", "Enrique · Español de España"),
+            StreamElements.voices.indexOf(Prefs.streamVoice(this))) {
+            Prefs.setStreamVoice(this, StreamElements.voices[it])
+        }
         fun display(id: Int) {
             findViewById<View>(R.id.edge_panel).visibility = if (id == Prefs.EDGE) View.VISIBLE else View.GONE
             findViewById<View>(R.id.capcut_panel).visibility = if (id == Prefs.CAPCUT) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.stream_panel).visibility = if (id == Prefs.STREAM_ELEMENTS) View.VISIBLE else View.GONE
             spinner.visibility = if (id == Prefs.LOCAL) View.VISIBLE else View.GONE
             findViewById<View>(R.id.local_label).visibility = spinner.visibility
         }
         display(Prefs.engine(this))
         choices(findViewById(R.id.motor), listOf("Microsoft Edge TTS (Online — sin API Key)",
-            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)"),
+            "CapCut / TikTok TTS (Online — sin clave)", "Voz del sistema (Offline — Español EE. UU.)", "StreamElements TTS (Online — sin clave)"),
             Prefs.engine(this)) {
             Prefs.setEngine(this, it)
             display(it)
@@ -260,6 +265,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun syncVoice() {
+        StreamElements.voices.getOrNull(findViewById<Spinner>(R.id.stream_voice).selectedItemPosition)?.let {
+            Prefs.setStreamVoice(this, it)
+        }
         CapCutProtocol.voices.getOrNull(findViewById<Spinner>(R.id.capcut_voice).selectedItemPosition)?.let {
             Prefs.setCapCutVoice(this, it)
         }

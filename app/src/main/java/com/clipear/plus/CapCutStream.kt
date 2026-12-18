@@ -47,7 +47,7 @@ internal object CapCutProtocol {
     }
 }
 
-internal class CapCutStream {
+internal class CapCutStream : Mp3Speech {
     class Failure(val reason: String) : IOException(reason)
     private companion object {
         val client = OkHttpClient.Builder().followRedirects(false).callTimeout(8, TimeUnit.SECONDS).build()
@@ -56,7 +56,7 @@ internal class CapCutStream {
     }
     @Volatile private var stopped = false
     @Volatile private var call: Call? = null
-    fun cancel() { stopped = true; call?.cancel() }
+    override fun cancel() { stopped = true; call?.cancel() }
 
     fun download(text: String, voice: String, status: (String) -> Unit = {}): ByteArray {
         require(voice in CapCutProtocol.voices)
@@ -100,8 +100,15 @@ internal class CapCutStream {
         throw Failure("Voz no disponible · " + errors.joinToString(" / "))
     }
 
+    override fun mp3(text: String, voice: String) = download(text, voice)
+}
+
+internal interface Mp3Speech {
+    fun cancel()
+    fun mp3(text: String, voice: String): ByteArray
+
     suspend fun stream(text: String, voice: String, emit: suspend (PcmBlock) -> Unit) {
-        val bytes = download(text, voice)
+        val bytes = mp3(text, voice)
         currentCoroutineContext().ensureActive()
         val source = object : MediaDataSource() {
             override fun getSize() = bytes.size.toLong()
