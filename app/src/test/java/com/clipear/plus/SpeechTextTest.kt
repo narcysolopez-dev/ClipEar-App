@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SpeechTextTest {
+    @Test fun languages() {
+        assertEquals("en", speechLanguage(cleanTextForSpeech("Hello world! 🔥 #hola")))
+        assertEquals("es", speechLanguage(cleanTextForSpeech("¡Hola! ¿Cómo estás? #world")))
+        assertEquals(null, speechLanguage("Hello hola"))
+    }
     @Test fun sequences() {
         assertEquals("Hola mundo", cleanTextForSpeech("  Hola👩🏽‍💻🇳🇮🔥☺️❤️mundo\n "))
         assertEquals("", cleanTextForSpeech("😀👨‍👩‍👧‍👦🎉 1️⃣ #️⃣ *️⃣ ☀️ 😄 🔥 🏳️‍🌈 🫶🏾"))

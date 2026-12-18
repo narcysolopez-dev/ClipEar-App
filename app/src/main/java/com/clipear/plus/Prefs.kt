@@ -13,6 +13,7 @@ object Prefs {
     private const val K_PITCH = "pitch"
 
     private const val TELEGRAM = "org.telegram.messenger"
+    private const val PLUS = "org.telegram.plus"
     private const val WEB = "org.telegram.messenger.web"
     private const val SMS = "com.google.android.apps.messaging"
     val catalog = linkedMapOf(
@@ -43,10 +44,10 @@ object Prefs {
 
     fun smsPackage(c: Context): String? =
         runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(c) }.getOrNull()
-            ?.takeUnless { it.isBlank() || it in catalog || it == WEB }
+            ?.takeUnless { it.isBlank() || it in catalog || it == WEB || it == PLUS }
 
     fun packages(c: Context, key: String): String = when (key) {
-        TELEGRAM -> "$TELEGRAM\n$WEB"
+        TELEGRAM -> "$TELEGRAM\n$WEB\n$PLUS"
         SMS -> smsPackage(c)?.let { "$SMS\n$it" } ?: SMS
         else -> key
     }
@@ -57,7 +58,7 @@ object Prefs {
         val saved = prefs.getStringSet(K_APPS, null) ?: return DEFAULT_APPS
         if (prefs.getBoolean("catalog_v12", false)) return saved
         val selected = saved.intersect(catalog.keys).toMutableSet()
-        if (WEB in saved) selected.add(TELEGRAM)
+        if (WEB in saved || PLUS in saved) selected.add(TELEGRAM)
         smsPackage(c)?.let { if (it in saved) selected.add(SMS) }
         prefs.edit().putStringSet(K_APPS, selected).putBoolean("catalog_v12", true).apply()
         return selected
@@ -67,7 +68,7 @@ object Prefs {
         val selected = apps(c)
         return when {
             pkg in catalog -> pkg in selected
-            pkg == WEB -> TELEGRAM in selected
+            pkg == WEB || pkg == PLUS -> TELEGRAM in selected
             else -> SMS in selected && pkg == smsPackage(c)
         }
     }

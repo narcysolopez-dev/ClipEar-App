@@ -31,6 +31,6 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_stop">Detener</string>
 
-    <string name="about">ClipEar v2.8 — By. Narc Lopez</string>
+    <string name="about">ClipEar v2.9 — By. Narc Lopez</string>
     <string name="active_count">%1$d de %2$d activas</string>
 </resources>

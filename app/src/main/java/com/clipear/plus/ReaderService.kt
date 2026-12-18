@@ -62,7 +62,13 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private fun voiceLabel() = if (gemini) "Gemini · $choice" else "Edge · " + EdgeProtocol.name(choice)
     private var choice = ""
 
+    private var translation: Job? = null
+    private var translating = false
+
     private fun cancelAudio() {
+        translation?.cancel()
+        translation = null
+        translating = false
         online = false
         preparing = false
         streamJob?.cancel()
@@ -85,7 +91,32 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.replace = ::startReading
         Playback.stop = ::finishNow
         tts?.stop()
+        val cleaned = cleanSpeechLines(text)
+        if (cleaned.isBlank()) { finishNow(); return }
         val engine = Prefs.engine(this)
+        gen++
+        index = 0
+        paused = false
+        chunks = listOf(cleaned)
+        translating = true
+        updateNotification()
+        translation = scope.launch {
+            val result = try {
+                withContext(Dispatchers.Default) { spanishSpeech(cleaned) }
+            } catch (e: Exception) {
+                ensureActive()
+                android.util.Log.w("ClipEar", "Traducción: " + e.javaClass.simpleName)
+                endWithError("No se pudo preparar el idioma. Revisa la conexión y reintenta.")
+                return@launch
+            }
+            ensureActive()
+            while (paused) delay(40)
+            translating = false
+            if (result.isBlank()) finishNow() else synthesize(result, engine)
+        }
+    }
+
+    private fun synthesize(text: String, engine: Int) {
         gemini = engine == Prefs.GEMINI
         online = engine != Prefs.LOCAL
         preparing = online
@@ -330,6 +361,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     private fun toggle() {
         if (chunks.isEmpty()) { Playback.retry?.invoke(); return }
         paused = !paused
+        if (translating) { updateNotification(); return }
         if (online) {
             if (!preparing) {
                 try {
@@ -398,7 +430,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             .setContentText(when {
                 chunks.isEmpty() -> "Listo para leer"
                 paused -> getString(R.string.notif_paused)
-                online && preparing -> "Preparando audio…"
+                translating || online && preparing -> "Preparando audio…"
                 online -> voiceLabel()
                 else -> "Voz offline · Español (EE. UU.)"
             })
@@ -429,7 +461,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification() {
-        Playback.update(if (chunks.isEmpty()) 0 else if (paused) 2 else if (online && preparing) 3 else 1)
+        Playback.update(if (chunks.isEmpty()) 0 else if (paused) 2 else if (translating || online && preparing) 3 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
     }
