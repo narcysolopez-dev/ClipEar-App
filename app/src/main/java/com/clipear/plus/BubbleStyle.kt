@@ -31,12 +31,7 @@ internal val bubbleColors = linkedMapOf(
     "#4B00FF" to "Índigo / Violeta",
     "#9900FF" to "Morado neón",
     "#FF00FF" to "Magenta",
-    "#FF0099" to "Rosa fucsia",
-    "#FF004D" to "Rojo frambuesa",
-    "#FFF8E7" to "Crema claro",
-    "#FFF0CC" to "Beige suave",
-    "#FFE0B3" to "Durazno claro",
-    "#FFCBA4" to "Salmón pastel"
+    "#FF0099" to "Rosa fucsia"
 )
 
 internal fun bubbleInk(rgb: Int): Int {
@@ -55,10 +50,16 @@ private const val SIZE = "bubble_size"
 
 internal data class BubbleStyle(val hex: String = "#252728", val opacity: Int = 95, val size: Int = 100) {
     companion object {
+        fun resolveColor(saved: String?): String =
+            saved?.takeIf { it in bubbleColors } ?: BubbleStyle().hex
+
         fun read(context: Context): BubbleStyle {
             val prefs = Prefs.sp(context)
             val defaults = BubbleStyle()
-            return BubbleStyle(prefs.getString(COLOR, null)?.takeIf { it in bubbleColors } ?: defaults.hex,
+            val saved = prefs.getString(COLOR, null)
+            val color = resolveColor(saved)
+            if (saved != null && saved != color) prefs.edit().putString(COLOR, color).apply()
+            return BubbleStyle(color,
                 prefs.getInt(OPACITY, defaults.opacity).coerceIn(20, 100),
                 prefs.getInt(SIZE, defaults.size).coerceIn(70, 140))
         }
@@ -168,6 +169,7 @@ internal fun setupBubbleCard(card: LinearLayout) {
             card.addView(this)
         }
     }
+    card.addView(Space(ctx), -1, dp(12))
     val opacity = control("Opacidad", 20, 100, style.opacity) { style = style.copy(opacity = it) }
     val size = control("Tamaño", 70, 140, style.size) { style = style.copy(size = it) }
     val reset = card.findViewById<MaterialButton>(R.id.reset_bubble)
