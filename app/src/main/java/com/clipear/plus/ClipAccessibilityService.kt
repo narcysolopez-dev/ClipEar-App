@@ -18,10 +18,10 @@ class ClipAccessibilityService : AccessibilityService() {
 
     private val session = BubbleSession()
     private val foregroundPkg get() = session.current
-    private var verifyReturn: Runnable? = null
+    private var verifyExit: Runnable? = null
     private fun cancelVerification() {
-        verifyReturn?.let { handler.removeCallbacks(it) }
-        verifyReturn = null
+        verifyExit?.let { handler.removeCallbacks(it) }
+        verifyExit = null
     }
 
     private var imePkgs: Set<String>? = null
@@ -104,26 +104,21 @@ class ClipAccessibilityService : AccessibilityService() {
     }
 
     private fun windowChanged(pkg: String) {
-        if (!allowed(pkg)) {
+        cancelVerification()
+        if (!session.needsRoot(pkg, ::allowed)) {
             enterApp(pkg)
             return
         }
-        // El evento puede preceder al cambio de raíz al salir de Recientes.
-        val root = activePackage()
-        enterApp(pkg)
-        if (root != pkg && !dismissed) {
-            verifyReturn = Runnable {
-                verifyReturn = null
-                val actual = activePackage() ?: return@Runnable
-                if (actual == pkg) refreshIfAllowed()
-                else if (CopySignals.homeOrRecents(actual, null) ||
-                    (!allowed(actual) && !isIme(actual) && !CopySignals.system(actual))) enterApp(null)
-            }.also { handler.postDelayed(it, 160) }
+        // No retirar la ventana por anuncios ni por una raíz temporalmente nula.
+        if (session.confirmsChange(pkg, activePackage(), ::allowed)) {
+            enterApp(pkg)
+            return
         }
-    }
-
-    private fun refreshIfAllowed() {
-        session.visiblePackage(::allowed)?.let { bubble.show(it) }
+        // Al salir, Android puede publicar el evento antes de actualizar la raíz.
+        verifyExit = Runnable {
+            verifyExit = null
+            if (session.confirmsChange(pkg, activePackage(), ::allowed)) enterApp(pkg)
+        }.also { handler.postDelayed(it, 160) }
     }
 
     private val bubble by lazy { Bubble(this, ::read) }
@@ -176,7 +171,7 @@ class ClipAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        val pkg = e.packageName?.toString() ?: return
+        val pkg = e.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         val system = CopySignals.system(pkg)
         val className = e.className?.toString()
@@ -186,16 +181,14 @@ class ClipAccessibilityService : AccessibilityService() {
         }
         if (window) {
             if (CopySignals.homeOrRecents(pkg, className)) {
-                enterApp(null)
+                // Recientes puede conservar la raíz de la app que se ve en la miniatura.
+                if (className?.contains("Recents", true) == true ||
+                    className?.contains("Overview", true) == true) enterApp(null)
+                else windowChanged(pkg)
                 return
             }
             if (isIme(pkg) || session.transientSystemWindow(pkg, className)) return
-            if (pkg == packageName && className == ClipboardTrampolineActivity::class.java.name) {
-                // Ocultar durante la captura sin invalidar la solicitud en curso.
-                cancelVerification()
-                bubble.hide()
-                return
-            }
+            if (pkg == packageName && className == ClipboardTrampolineActivity::class.java.name) return
             if (!session.acceptsWindow(pkg, className) && activePackage() != pkg) return
             windowChanged(pkg)
         }

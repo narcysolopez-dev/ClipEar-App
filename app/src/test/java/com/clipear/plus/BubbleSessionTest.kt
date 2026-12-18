@@ -65,4 +65,23 @@ class BubbleSessionTest {
         assertFalse(session.transientSystemWindow("com.miui.home", "Launcher"))
         assertFalse(session.transientSystemWindow("com.miui.securitycenter", "MainActivity"))
     }
+
+    @Test fun scrollingDoesNotReplaceTheHostApp() {
+        val chrome = "com.android.chrome"
+        val apps = setOf(fb, "org.telegram.plus")
+        session.enter(fb)
+        for (pkg in listOf(chrome, "com.android.settings", "com.miui.home", "com.clipear.plus")) {
+            assertFalse(session.confirmsChange(pkg, fb, apps::contains))
+            assertFalse(session.confirmsChange(pkg, null, apps::contains))
+            assertTrue(session.confirmsChange(pkg, pkg, apps::contains))
+        }
+        val both = apps + chrome
+        assertFalse(session.confirmsChange(chrome, fb, both::contains))
+        assertTrue(session.confirmsChange(chrome, chrome, both::contains))
+        assertTrue(session.transientSystemWindow("com.android.systemui", "android.view.View"))
+        assertTrue(session.transientSystemWindow("com.google.android.webview", "AdView"))
+        session.enter(null)
+        assertTrue(session.confirmsChange(fb, "com.miui.home", apps::contains))
+        assertTrue(session.confirmsChange("org.telegram.plus", null, apps::contains))
+    }
 }
