@@ -130,16 +130,15 @@ internal fun setupBubbleCard(card: LinearLayout) {
     }
     val opacity = control("Opacidad", 20, 100, style.opacity) { style = style.copy(opacity = it) }
     val size = control("Tamaño", 70, 140, style.size) { style = style.copy(size = it) }
-    card.addView(MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonTextStyle).apply {
-        text = "Restablecer"
-        isAllCaps = false
-        setOnClickListener {
-            style = BubbleStyle()
-            opacity.value = style.opacity.toFloat()
-            size.value = style.size.toFloat()
-            render()
-        }
-    }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })
+    val reset = card.findViewById<MaterialButton>(R.id.reset_bubble)
+    card.removeView(reset)
+    card.addView(reset)
+    reset.setOnClickListener {
+        style = BubbleStyle()
+        opacity.value = style.opacity.toFloat()
+        size.value = style.size.toFloat()
+        render()
+    }
     card.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
         if (r - l != oldR - oldL) render(false)
     }
