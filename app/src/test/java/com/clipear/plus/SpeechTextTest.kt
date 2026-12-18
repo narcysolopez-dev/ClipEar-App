@@ -9,8 +9,15 @@ class SpeechTextTest {
         assertEquals("", cleanTextForSpeech("😀👨‍👩‍👧‍👦🎉 1️⃣ #️⃣ *️⃣ ☀️ 😄 🔥 🏳️‍🌈 🫶🏾"))
         assertEquals("", cleanTextForSpeech(" :-) :D <3 XD "))
     }
+    @Test fun tagsAndSigns() {
+        assertEquals("Qué pasó Hoy", cleanTextForSpeech("¿Qué pasó? #última_hora\n¡Hoy! #Año_25 #humor #AvengersDoomsday"))
+        assertEquals("", cleanTextForSpeech("# #123 #__ #cafe\u0301 🔥😂❤✅ ¡!¿? :-) XD"))
+        assertEquals("Hola mundo", cleanTextForSpeech("¡Hola!:)🔥  ¿mundo? #"))
+        assertEquals("Fin .", cleanTextForSpeech("Fin #."))
+        assertEquals("", cleanSpeechLines("#uno\n🔥\n¿?!"))
+    }
     @Test fun ordinaryText() {
-        assertEquals("¡Qué tal! 123 #5 * 2", cleanTextForSpeech("\n ¡Qué\u00a0 tal!\r\n123\t#5 * 2 "))
+        assertEquals("Qué tal 123 * 2", cleanTextForSpeech("\n ¡Qué\u00a0 tal!\r\n123\t#5 * 2 "))
         assertEquals("https://ejemplo.com 12:30", cleanTextForSpeech("https://ejemplo.com 12:30"))
     }
 }
