@@ -11,8 +11,8 @@ android {
         applicationId = "com.clipear.plus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 43
-        versionName = "5.1"
+        versionCode = 44
+        versionName = "5.2"
     }
 
     // Firma fija: GitHub Secrets (CI) -> variables de entorno; si no existen,
