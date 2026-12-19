@@ -17,6 +17,7 @@ internal fun cleanTextForSpeech(raw: String): String = normalizeSpeech(raw, keep
 
 internal fun cleanSpeechLines(raw: String): String = normalizeSpeech(raw, keepLines = true)
 
+// Los puntos internos se mantienen en el mismo bloque sin añadir otra pausa.
 // El portapapeles conserva los saltos para detectar duplicados. Una coma
 // conserva la pausa corta aunque el texto vuelva a pasar por la limpieza.
 private fun normalizeSpeech(raw: String, keepLines: Boolean): String = buildString {

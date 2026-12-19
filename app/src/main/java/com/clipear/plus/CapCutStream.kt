@@ -17,25 +17,7 @@ internal data class PcmBlock(val bytes: ByteArray, val rate: Int = 24000)
 internal object CapCutProtocol {
     val voices = listOf("es_mx_002", "es_002")
     val labels = listOf("Masculina · México", "Masculina · España")
-    fun chunks(text: String): List<String> {
-        val result = mutableListOf<String>()
-        var start = 0
-        while (start < text.length) {
-            val limit = minOf(text.length, start + 230)
-            var end = limit
-            if (limit < text.length) {
-                val boundary = (limit downTo start + 1).firstOrNull {
-                    text[it].isWhitespace() && text[it-1] in ".;:"
-                }
-                end = boundary ?: (limit downTo start + 1).firstOrNull { text[it].isWhitespace() } ?: limit
-                if (text[end-1].isHighSurrogate()) end--
-            }
-            text.substring(start, end).trim().takeIf { it.isNotEmpty() }?.let { result.add(it) }
-            start = end
-            while (start < text.length && text[start].isWhitespace()) start++
-        }
-        return result
-    }
+    fun chunks(text: String): List<String> = speechChunks(text, max = 230)
 
     fun audio(body: String): ByteArray {
         val json = JSONObject(body)

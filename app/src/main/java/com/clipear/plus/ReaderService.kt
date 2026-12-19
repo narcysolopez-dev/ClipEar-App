@@ -151,7 +151,14 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         online = engine != Prefs.LOCAL
         preparing = online
         choice = if (kokoro) Prefs.kokoroVoice(this) else if (capcut) Prefs.capcutVoice(this) else Prefs.edgeVoice(this)
-        chunks = if (kokoro || capcut) CapCutProtocol.chunks(text) else if (online) speechChunks(text) else split(text, 3000)
+        chunks = when {
+            capcut -> CapCutProtocol.chunks(text)
+            online -> speechChunks(text)
+            else -> {
+                val limit = minOf(3000, TextToSpeech.getMaxSpeechInputLength() - 1)
+                speechChunks(text, firstLimit = limit, max = limit)
+            }
+        }
         index = 0
         paused = false
         gen++
@@ -510,28 +517,6 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.update(if (chunks.isEmpty()) 0 else if (paused) 2 else if (translating || online && preparing) 3 else 1)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification())
-    }
-
-    /** Divide en trozos (por frases) para respetar el límite del motor TTS. */
-    private fun split(text: String, max: Int): List<String> {
-        val limit = minOf(max, TextToSpeech.getMaxSpeechInputLength() - 1)
-        val out = ArrayList<String>()
-        val cur = StringBuilder()
-        for (s in text.split(Regex("(?<=[.!?…\\n])"))) {
-            var part = s
-            while (part.length > limit) {
-                if (cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
-                out.add(part.substring(0, limit))
-                part = part.substring(limit)
-            }
-            if (cur.length + part.length > limit) {
-                out.add(cur.toString())
-                cur.setLength(0)
-            }
-            cur.append(part)
-        }
-        if (cur.isNotBlank()) out.add(cur.toString())
-        return out.filter { it.isNotBlank() }
     }
 
     companion object {
