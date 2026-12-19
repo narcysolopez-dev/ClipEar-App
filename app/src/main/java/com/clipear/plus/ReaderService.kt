@@ -56,6 +56,11 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                 }
                 startFg()
             }
+            ACTION_POWER_OFF -> {
+                // El observador de "enabled" llama a finishNow() al cambiar a false.
+                if (Prefs.isEnabled(this)) Prefs.setEnabled(this, false) else finishNow()
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> finishNow()
             ACTION_TOGGLE -> toggle()
             else -> {
@@ -473,6 +478,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
                     addAction(action(toggleLabel, ACTION_TOGGLE, 1))
                     addAction(action(getString(R.string.action_stop), ACTION_STOP, 2))
                 }
+                addAction(action(getString(R.string.action_power_off), ACTION_POWER_OFF, 3))
             }
             .build()
     }
@@ -524,6 +530,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     companion object {
+        private const val ACTION_POWER_OFF = "com.clipear.plus.POWER_OFF"
         private const val ACTION_READY = "com.clipear.plus.READY"
         private var instance: ReaderService? = null
 

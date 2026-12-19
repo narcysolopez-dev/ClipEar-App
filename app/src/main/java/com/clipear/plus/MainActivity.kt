@@ -52,7 +52,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         fun status(on: Boolean) { sw.text = if (on) "Lector activado" else "Lector desactivado" }
         status(sw.isChecked)
         sw.setOnCheckedChangeListener { _, on ->
-            Prefs.setEnabled(this, on)
+            if (Prefs.isEnabled(this) != on) Prefs.setEnabled(this, on)
             status(on)
             if (on) ReaderService.ensureActive(this)
         }
@@ -121,8 +121,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private val readerSettings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "enabled") syncReaderSwitch()
+    }
+
+    private fun syncReaderSwitch() {
+        findViewById<Switch>(R.id.switch_enabled).isChecked = Prefs.isEnabled(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        Prefs.observe(this, readerSettings, true)
+        syncReaderSwitch()
         if (isAccessibilityOn()) ReaderService.ensureActive(this)
         showBubbleSummary(BubbleStyle.read(this))
         val test = findViewById<Button>(R.id.btn_test)
@@ -292,6 +302,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onPause() {
         Playback.onTestError = null
         syncVoice()
+        Prefs.observe(this, readerSettings, false)
         super.onPause()
     }
 

@@ -67,7 +67,9 @@ class ClipAccessibilityService : AccessibilityService() {
         if (runCatching { clipboard.hasPrimaryClip() }.getOrNull() == false) return@OnPrimaryClipChangedListener
         copied(fg)
     }
+    private var enablingOnEntry = false
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "enabled" && enablingOnEntry) return@OnSharedPreferenceChangeListener
         if (key?.startsWith("bubble_") == true) bubble.refreshStyle()
         if (key == "enabled" || key == "apps") {
             if (!Prefs.isEnabled(this)) {
@@ -103,21 +105,37 @@ class ClipAccessibilityService : AccessibilityService() {
         ReaderService.ensureActive(this)
     }
 
+    private fun selected(pkg: String) = Prefs.isAppEnabled(this, pkg)
+
+    private fun confirmedWindow(pkg: String) {
+        // La cortina y los cambios internos de la misma app no son una nueva entrada.
+        if (shouldWakeReader(foregroundPkg, pkg, Prefs.isEnabled(this), ::selected)) {
+            // apply() notifica en el hilo principal antes de que la raíz se actualice.
+            enablingOnEntry = true
+            try {
+                Prefs.setEnabled(this, true)
+            } finally {
+                enablingOnEntry = false
+            }
+        }
+        enterApp(pkg)
+    }
+
     private fun windowChanged(pkg: String) {
         cancelVerification()
-        if (!session.needsRoot(pkg, ::allowed)) {
-            enterApp(pkg)
+        if (!session.needsRoot(pkg, ::selected)) {
+            confirmedWindow(pkg)
             return
         }
         // No retirar la ventana por anuncios ni por una raíz temporalmente nula.
-        if (session.confirmsChange(pkg, activePackage(), ::allowed)) {
-            enterApp(pkg)
+        if (session.confirmsChange(pkg, activePackage(), ::selected)) {
+            confirmedWindow(pkg)
             return
         }
         // Al salir, Android puede publicar el evento antes de actualizar la raíz.
         verifyExit = Runnable {
             verifyExit = null
-            if (session.confirmsChange(pkg, activePackage(), ::allowed)) enterApp(pkg)
+            if (session.confirmsChange(pkg, activePackage(), ::selected)) confirmedWindow(pkg)
         }.also { handler.postDelayed(it, 160) }
     }
 
@@ -279,3 +297,7 @@ class ClipAccessibilityService : AccessibilityService() {
         val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
     }
 }
+
+internal fun shouldWakeReader(previous: String?, next: String, enabled: Boolean,
+                              selected: (String) -> Boolean): Boolean =
+    !enabled && previous != next && selected(next)
