@@ -50,7 +50,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val master = findViewById<Switch>(R.id.switch_service)
         master.isChecked = Prefs.serviceEnabled(this)
         master.setOnCheckedChangeListener { _, on ->
-            if (Prefs.serviceEnabled(this) != on) Prefs.setServiceEnabled(this, on)
+            if (Prefs.serviceEnabled(this) != on) {
+                Prefs.setServiceEnabled(this, on)
+                ClipEarTileService.requestRefresh(this)
+            }
         }
 
         val sw = findViewById<Switch>(R.id.switch_enabled)

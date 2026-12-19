@@ -73,6 +73,8 @@ class ClipAccessibilityService : AccessibilityService() {
             clipboard.removePrimaryClipChangedListener(clipListener)
             if (Prefs.serviceEnabled(this)) {
                 clipboard.addPrimaryClipChangedListener(clipListener)
+                // Si el panel todavía tiene el foco, el siguiente cambio de ventana activa el lector.
+                activePackage()?.takeIf(::selected)?.let(::confirmedWindow)
             } else {
                 session.enter(null)
                 cancelVerification()

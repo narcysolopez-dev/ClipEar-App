@@ -31,7 +31,7 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_stop">Detener</string>
 
-    <string name="about">ClipEar v5.4 — By. Narc Lopez</string>
+    <string name="about">ClipEar v5.5 — By. Narc Lopez</string>
     <string name="active_count">%1$d de %2$d activas</string>
     <string name="bubble_settings">Personalización de la burbuja</string>
     <string name="bubble_summary">Opacidad %1$d%% · Tamaño %2$d%%</string>
@@ -39,4 +39,6 @@
     <string name="action_power_off">Apagar</string>
     <string name="service_title">Servicio de ClipEar</string>
     <string name="service_hint">Activa el lector al entrar en una app permitida. Si lo apagas, se detienen todas las lecturas.</string>
+    <string name="tile_on">Activado</string>
+    <string name="tile_off">Apagado</string>
 </resources>
