@@ -38,7 +38,8 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private val settings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "enabled" && !Prefs.isEnabled(this)) finishNow()
+        if (key == Prefs.K_SERVICE && !Prefs.serviceEnabled(this)) finishNow()
+        if (key == "enabled" && Prefs.serviceEnabled(this) && !Prefs.isEnabled(this)) finishNow()
     }
 
     override fun onCreate() {
@@ -48,6 +49,10 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!Prefs.serviceEnabled(this)) {
+            finishNow()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_READY, null -> {
                 if (!Prefs.isEnabled(this)) {
@@ -545,7 +550,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         }
 
         fun startReading(context: Context, cleaned: String): Boolean {
-            if (cleaned.isBlank()) return false
+            if (!Prefs.serviceEnabled(context) || cleaned.isBlank()) return false
             return Playback.replace?.let {
                 it(cleaned)
                 true

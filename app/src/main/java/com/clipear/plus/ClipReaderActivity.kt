@@ -50,6 +50,10 @@ open class ClipReaderActivity : Activity() {
     }
 
     private fun readAndSpeak() {
+        if (!Prefs.serviceEnabled(this)) {
+            finishQuiet()
+            return
+        }
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val source = intent.getStringExtra("source")
         if (!manual && (source == null || !Prefs.isEnabled(this) || !Prefs.isAppEnabled(this, source))) {

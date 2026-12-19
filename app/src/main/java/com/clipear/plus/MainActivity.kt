@@ -47,6 +47,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setPositiveButton(R.string.bubble_back, null).show()
         }
 
+        val master = findViewById<Switch>(R.id.switch_service)
+        master.isChecked = Prefs.serviceEnabled(this)
+        master.setOnCheckedChangeListener { _, on ->
+            if (Prefs.serviceEnabled(this) != on) Prefs.setServiceEnabled(this, on)
+        }
+
         val sw = findViewById<Switch>(R.id.switch_enabled)
         sw.isChecked = Prefs.isEnabled(this)
         fun status(on: Boolean) { sw.text = if (on) "Lector activado" else "Lector desactivado" }
@@ -122,11 +128,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private val readerSettings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "enabled") syncReaderSwitch()
+        if (key == "enabled" || key == Prefs.K_SERVICE) syncReaderSwitch()
     }
 
     private fun syncReaderSwitch() {
-        findViewById<Switch>(R.id.switch_enabled).isChecked = Prefs.isEnabled(this)
+        val active = Prefs.serviceEnabled(this)
+        findViewById<Switch>(R.id.switch_service).isChecked = active
+        findViewById<Switch>(R.id.switch_enabled).apply {
+            isEnabled = active
+            isChecked = Prefs.isEnabled(this@MainActivity)
+        }
+        findViewById<Button>(R.id.btn_overlay).isEnabled = active
+        findViewById<Button>(R.id.btn_test).isEnabled = active
+        findViewById<Button>(R.id.btn_read_clip).isEnabled = active
     }
 
     override fun onResume() {

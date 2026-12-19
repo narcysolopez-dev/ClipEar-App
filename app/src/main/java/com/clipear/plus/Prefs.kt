@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 /** Configuración en SharedPreferences nativo. */
 object Prefs {
     private const val FILE = "clipear"
+    const val K_SERVICE = "service_enabled"
     private const val K_ENABLED = "enabled"
     private const val K_APPS = "apps"
     private const val K_VOICE = "voice"
@@ -39,8 +40,17 @@ object Prefs {
     internal fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun isEnabled(c: Context) = sp(c).getBoolean(K_ENABLED, true)
-    fun setEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_ENABLED, v).apply()
+    fun serviceEnabled(c: Context) = sp(c).getBoolean(K_SERVICE, true)
+
+    fun setServiceEnabled(c: Context, on: Boolean) {
+        val edit = sp(c).edit().putBoolean(K_SERVICE, on)
+        if (!on) edit.putBoolean(K_ENABLED, false)
+        edit.apply()
+    }
+
+    fun isEnabled(c: Context) = serviceEnabled(c) && sp(c).getBoolean(K_ENABLED, true)
+    fun setEnabled(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_ENABLED, v && serviceEnabled(c)).apply()
 
     fun smsPackage(c: Context): String? =
         runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(c) }.getOrNull()

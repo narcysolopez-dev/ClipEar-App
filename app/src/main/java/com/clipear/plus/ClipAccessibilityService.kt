@@ -69,6 +69,19 @@ class ClipAccessibilityService : AccessibilityService() {
     }
     private var enablingOnEntry = false
     private val settings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Prefs.K_SERVICE) {
+            clipboard.removePrimaryClipChangedListener(clipListener)
+            if (Prefs.serviceEnabled(this)) {
+                clipboard.addPrimaryClipChangedListener(clipListener)
+            } else {
+                session.enter(null)
+                cancelVerification()
+                cancelPending()
+                bubble.hide()
+            }
+            return@OnSharedPreferenceChangeListener
+        }
+        if (!Prefs.serviceEnabled(this)) return@OnSharedPreferenceChangeListener
         if (key == "enabled" && enablingOnEntry) return@OnSharedPreferenceChangeListener
         if (key?.startsWith("bubble_") == true) bubble.refreshStyle()
         if (key == "enabled" || key == "apps") {
@@ -109,7 +122,7 @@ class ClipAccessibilityService : AccessibilityService() {
 
     private fun confirmedWindow(pkg: String) {
         // La cortina y los cambios internos de la misma app no son una nueva entrada.
-        if (shouldWakeReader(foregroundPkg, pkg, Prefs.isEnabled(this), ::selected)) {
+        if (shouldWakeReader(foregroundPkg, pkg, Prefs.isEnabled(this), Prefs.serviceEnabled(this), ::selected)) {
             // apply() notifica en el hilo principal antes de que la raíz se actualice.
             enablingOnEntry = true
             try {
@@ -146,11 +159,11 @@ class ClipAccessibilityService : AccessibilityService() {
         connected?.takeIf { it !== this }?.disconnect()
         connected = this
         clipboard.removePrimaryClipChangedListener(clipListener)
-        clipboard.addPrimaryClipChangedListener(clipListener)
+        if (Prefs.serviceEnabled(this)) clipboard.addPrimaryClipChangedListener(clipListener)
         Prefs.observe(this, settings, true)
         Playback.onBubbleError = bubble::error
         Playback.listener = { bubble.playback(it) }
-        enterApp(activePackage())
+        if (Prefs.serviceEnabled(this)) enterApp(activePackage())
         if (Prefs.isEnabled(this)) ReaderService.ensureActive(this)
     }
 
@@ -188,6 +201,7 @@ class ClipAccessibilityService : AccessibilityService() {
     private fun allowed(pkg: String) = Prefs.isEnabled(this) && Prefs.isAppEnabled(this, pkg)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!Prefs.serviceEnabled(this)) return
         val e = event ?: return
         val pkg = e.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -299,5 +313,5 @@ class ClipAccessibilityService : AccessibilityService() {
 }
 
 internal fun shouldWakeReader(previous: String?, next: String, enabled: Boolean,
-                              selected: (String) -> Boolean): Boolean =
-    !enabled && previous != next && selected(next)
+                              serviceEnabled: Boolean, selected: (String) -> Boolean): Boolean =
+    serviceEnabled && !enabled && previous != next && selected(next)
