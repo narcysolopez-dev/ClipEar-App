@@ -472,7 +472,16 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
             )
         }
         val toggleLabel = if (Playback.retry != null) "Reintentar" else getString(if (paused) R.string.action_resume else R.string.action_pause)
+        val openHome = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return Notification.Builder(this, CHANNEL)
+            .setContentIntent(openHome)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(when {
