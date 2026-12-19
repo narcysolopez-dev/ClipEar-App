@@ -8,8 +8,27 @@ private val spaces = Regex("""[\s\p{Z}\u0085]+""")
 internal fun cleanTextForSpeech(raw: String, fromScreen: Boolean): String =
     cleanTextForSpeech(if (fromScreen) screenBody(raw) else raw)
 
-internal fun cleanTextForSpeech(raw: String): String {
-    val text = keycaps.replace(raw, " ")
+private val links = Regex("""(?i)\b(?:https?://|www\.)[^\s\p{Z}]+""")
+private val breaks = Regex("""[\r\n\u0085\u2028\u2029]+""")
+
+// Convertir cada límite real en una sola pausa, antes de perder los saltos.
+internal fun cleanTextForSpeech(raw: String): String = buildString {
+    for (line in breaks.splitToSequence(raw)) {
+        val part = cleanLine(line)
+        if (part.isEmpty() || part.all { it in ".…,:; " }) continue
+        if (isNotEmpty()) {
+            while (isNotEmpty() && last() in ",;: ") {
+                setLength(length - 1)
+            }
+            if (isNotEmpty() && last() != '.' && last() != '…') append('.')
+            if (isNotEmpty()) append(' ')
+        }
+        append(part)
+    }
+}
+
+private fun cleanLine(raw: String): String {
+    val text = keycaps.replace(links.replace(raw, " "), " ")
     val out = StringBuilder(text.length)
     var i = 0
     while (i < text.length) {
@@ -30,4 +49,4 @@ internal fun cleanTextForSpeech(raw: String): String {
 }
 
 internal fun cleanSpeechLines(raw: String) =
-    raw.lineSequence().map { cleanTextForSpeech(it) }.filter { it.isNotBlank() }.joinToString("\n")
+    breaks.splitToSequence(raw).map { cleanLine(it) }.filter { it.isNotBlank() }.joinToString("\n")

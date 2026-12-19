@@ -32,16 +32,26 @@ private fun fragments(raw: String) = separator.splitToSequence(raw).map { it.tri
     .filter { it.isNotEmpty() }.toList()
 
 internal fun screenBody(raw: String): String {
-    val lines = fragments(raw)
-    val keys = lines.map(::key)
-    return lines.mapIndexedNotNull { i, line ->
+    // Conservar el párrafo de origen sin convertir viñetas internas en puntos.
+    val lines = raw.lineSequence().flatMapIndexed { index, line ->
+        fragments(line).asSequence().map { index to it }
+    }.toList()
+    val keys = lines.map { key(it.second) }
+    var lastParagraph = -1
+    return lines.mapIndexedNotNull { i, (paragraph, line) ->
         val k = keys[i]
         if (inlineAuthor.matches(line) || k.isBlank() || k in labels || time.matches(k) || profile.matches(k) || sponsor.matches(k))
             return@mapIndexedNotNull null
         if (looksLikeName(line) && keys.getOrNull(i + 1)?.let(::headerCue) == true)
             return@mapIndexedNotNull null
-        trailingAction.replace(line, "")
-    }.joinToString(" ")
+        val prefix = when (lastParagraph) {
+            -1 -> ""
+            paragraph -> " "
+            else -> "\n"
+        }
+        lastParagraph = paragraph
+        prefix + trailingAction.replace(line, "")
+    }.joinToString("")
 }
 
 internal data class ScreenNode(val text: String, val description: String = "", val image: Boolean = false)

@@ -122,7 +122,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         Playback.replace = ::startReading
         Playback.stop = ::finishNow
         tts?.stop()
-        val cleaned = cleanSpeechLines(text)
+        val cleaned = cleanTextForSpeech(text)
         if (cleaned.isBlank()) { finishNow(); return }
         val engine = Prefs.engine(this)
         gen++
