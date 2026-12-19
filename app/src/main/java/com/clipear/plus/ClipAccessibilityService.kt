@@ -73,8 +73,6 @@ class ClipAccessibilityService : AccessibilityService() {
             clipboard.removePrimaryClipChangedListener(clipListener)
             if (Prefs.serviceEnabled(this)) {
                 clipboard.addPrimaryClipChangedListener(clipListener)
-                // Si el panel todavía tiene el foco, el siguiente cambio de ventana activa el lector.
-                activePackage()?.takeIf(::selected)?.let(::confirmedWindow)
             } else {
                 session.enter(null)
                 cancelVerification()
@@ -84,9 +82,9 @@ class ClipAccessibilityService : AccessibilityService() {
             return@OnSharedPreferenceChangeListener
         }
         if (!Prefs.serviceEnabled(this)) return@OnSharedPreferenceChangeListener
-        if (key == "enabled" && enablingOnEntry) return@OnSharedPreferenceChangeListener
+        if (key == Prefs.K_ENABLED && enablingOnEntry) return@OnSharedPreferenceChangeListener
         if (key?.startsWith("bubble_") == true) bubble.refreshStyle()
-        if (key == "enabled" || key == "apps") {
+        if (key == Prefs.K_ENABLED || key == "apps") {
             if (!Prefs.isEnabled(this)) {
                 session.reset()
                 cancelVerification()
@@ -94,7 +92,7 @@ class ClipAccessibilityService : AccessibilityService() {
                 bubble.hide()
                 Playback.stop?.invoke()
             } else {
-                if (key == "enabled") session.reset()
+                if (key == Prefs.K_ENABLED) session.reset()
                 enterApp(activePackage())
             }
         }
@@ -169,6 +167,13 @@ class ClipAccessibilityService : AccessibilityService() {
         if (Prefs.isEnabled(this)) ReaderService.ensureActive(this)
     }
 
+    // Solo recuperar una app confirmada por la raíz, nunca una miniatura de Recientes.
+    private fun restoreRoot() {
+        if (!Prefs.isEnabled(this)) return
+        val pkg = activePackage() ?: return
+        if (selected(pkg) && (pkg != foregroundPkg || !dismissed)) enterApp(pkg)
+    }
+
     private fun disconnect() {
         cancelVerification()
         cancelPending()
@@ -205,6 +210,16 @@ class ClipAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!Prefs.serviceEnabled(this)) return
         val e = event ?: return
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Los cambios de contenido, desplazamiento y tamaño no activan esta ruta.
+            if (android.os.Build.VERSION.SDK_INT < 28) {
+                if (foregroundPkg?.let(::selected) != true) restoreRoot()
+            } else if ((e.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or
+                    AccessibilityEvent.WINDOWS_CHANGE_FOCUSED)) != 0) {
+                restoreRoot()
+            }
+            return
+        }
         val pkg = e.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val window = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         val system = CopySignals.system(pkg)
@@ -310,6 +325,27 @@ class ClipAccessibilityService : AccessibilityService() {
 
     companion object {
         private var connected: ClipAccessibilityService? = null
+        internal fun syncControls(context: Context) {
+            val service = connected
+            if (!Prefs.isEnabled(context)) {
+                service?.apply {
+                    cancelVerification()
+                    cancelPending()
+                    bubble.hide()
+                }
+                return
+            }
+            ReaderService.ensureActive(context, refresh = true)
+            service?.apply {
+                session.reset()
+                restoreRoot()
+            }
+        }
+
+        internal fun restoreActiveWindow() {
+            connected?.restoreRoot()
+        }
+
         val COPY_NOTICE = Regex("""(?:(?:se ha |se )?copiad[oa](?: el texto)?|(?:el )?(?:texto|enlace|contenido|publicación|comentario) (?:se ha |se )?copiad[oa])(?: (?:al|en el|en) portapapeles)?|(?:text |link |content )?copied(?: to (?:the )?clipboard)?""")
     }
 }

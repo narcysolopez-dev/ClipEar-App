@@ -7,7 +7,7 @@ import android.content.SharedPreferences
 object Prefs {
     private const val FILE = "clipear"
     const val K_SERVICE = "service_enabled"
-    private const val K_ENABLED = "enabled"
+    const val K_ENABLED = "enabled"
     private const val K_APPS = "apps"
     private const val K_VOICE = "voice"
     private const val K_RATE = "rate"
@@ -43,9 +43,7 @@ object Prefs {
     fun serviceEnabled(c: Context) = sp(c).getBoolean(K_SERVICE, true)
 
     fun setServiceEnabled(c: Context, on: Boolean) {
-        val edit = sp(c).edit().putBoolean(K_SERVICE, on)
-        if (!on) edit.putBoolean(K_ENABLED, false)
-        edit.apply()
+        sp(c).edit().putBoolean(K_SERVICE, on).putBoolean(K_ENABLED, on).apply()
     }
 
     fun isEnabled(c: Context) = serviceEnabled(c) && sp(c).getBoolean(K_ENABLED, true)

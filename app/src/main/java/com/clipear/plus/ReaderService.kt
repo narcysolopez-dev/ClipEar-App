@@ -39,7 +39,7 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
 
     private val settings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.K_SERVICE && !Prefs.serviceEnabled(this)) finishNow()
-        if (key == "enabled" && Prefs.serviceEnabled(this) && !Prefs.isEnabled(this)) finishNow()
+        if (key == Prefs.K_ENABLED && Prefs.serviceEnabled(this) && !Prefs.isEnabled(this)) finishNow()
     }
 
     override fun onCreate() {
@@ -533,9 +533,13 @@ class ReaderService : Service(), TextToSpeech.OnInitListener {
         private const val ACTION_READY = "com.clipear.plus.READY"
         private var instance: ReaderService? = null
 
-        internal fun ensureActive(context: Context) {
-            if (!Prefs.isEnabled(context) || instance != null) return
+        internal fun ensureActive(context: Context, refresh: Boolean = false) {
+            if (!Prefs.isEnabled(context)) return
             try {
+                instance?.let {
+                    if (refresh) it.startFg()
+                    return
+                }
                 context.startForegroundService(Intent(context, ReaderService::class.java)
                     .setAction(ACTION_READY))
             } catch (e: RuntimeException) {

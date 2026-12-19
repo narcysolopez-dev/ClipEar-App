@@ -20,7 +20,14 @@ class ClipEarTileService : TileService() {
     override fun onClick() {
         super.onClick()
         Prefs.setServiceEnabled(this, !Prefs.serviceEnabled(this))
+        ClipAccessibilityService.syncControls(this)
         refresh()
+        requestRefresh(this)
+    }
+
+    override fun onStopListening() {
+        super.onStopListening()
+        ClipAccessibilityService.restoreActiveWindow()
     }
 
     private fun refresh() {

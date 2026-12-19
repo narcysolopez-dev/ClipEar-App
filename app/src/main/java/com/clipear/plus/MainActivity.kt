@@ -52,6 +52,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         master.setOnCheckedChangeListener { _, on ->
             if (Prefs.serviceEnabled(this) != on) {
                 Prefs.setServiceEnabled(this, on)
+                ClipAccessibilityService.syncControls(this)
                 ClipEarTileService.requestRefresh(this)
             }
         }
@@ -61,9 +62,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         fun status(on: Boolean) { sw.text = if (on) "Lector activado" else "Lector desactivado" }
         status(sw.isChecked)
         sw.setOnCheckedChangeListener { _, on ->
-            if (Prefs.isEnabled(this) != on) Prefs.setEnabled(this, on)
+            if (Prefs.isEnabled(this) != on) {
+                Prefs.setEnabled(this, on)
+                ClipAccessibilityService.syncControls(this)
+            }
             status(on)
-            if (on) ReaderService.ensureActive(this)
         }
 
         btnA11y = findViewById(R.id.btn_accessibility)
@@ -131,7 +134,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private val readerSettings = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "enabled" || key == Prefs.K_SERVICE) syncReaderSwitch()
+        if (key == Prefs.K_ENABLED || key == Prefs.K_SERVICE) syncReaderSwitch()
     }
 
     private fun syncReaderSwitch() {
@@ -314,6 +317,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val selected = findViewById<Spinner>(R.id.edge_voice).selectedItemPosition
         EdgeProtocol.voices.getOrNull(selected)?.let { Prefs.setEdgeVoice(this, it) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ClipAccessibilityService.restoreActiveWindow()
     }
 
     override fun onPause() {
